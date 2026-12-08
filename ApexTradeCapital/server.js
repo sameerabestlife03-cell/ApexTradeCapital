@@ -1,4 +1,47 @@
-const express = require('express');
+// 3. Admin Routes
+app.get('/api/admin/data', auth, async (req, res) => {
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
+    const [settings] = await pool.query('SELECT * FROM settings WHERE id = 1');
+    const [pendingDeposits] = await pool.query('SELECT ui.*, u.full_name, u.email, p.name as package_name FROM user_investments ui JOIN users u ON ui.user_id = u.id JOIN packages p ON ui.package_id = p.id WHERE ui.status = "pending"');
+    const [pendingWithdrawals] = await pool.query('SELECT t.*, u.full_name, u.binance_address, u.binance_qr_path FROM transactions t JOIN users u ON t.user_id = u.id WHERE t.type = "withdrawal" AND t.status = "pending"');
+
+    const [users] = await pool.query(`
+        SELECT
+            u.id,
+            u.full_name,
+            u.email,
+            u.role,
+            u.referral_code,
+            u.main_wallet,
+            u.is_email_verified,
+            u.created_at,
+            COALESCE((
+                SELECT SUM(ui.invested_amount)
+                FROM user_investments ui
+                WHERE ui.user_id = u.id AND ui.status IN ('active', 'expired')
+            ), 0) AS total_deposited,
+            COALESCE((
+                SELECT SUM(ui.total_earned)
+                FROM user_investments ui
+                WHERE ui.user_id = u.id
+            ), 0) AS total_earned,
+            COALESCE((
+                SELECT SUM(t.amount)
+                FROM transactions t
+                WHERE t.user_id = u.id AND t.type = 'withdrawal' AND t.status = 'completed'
+            ), 0) AS total_withdrawn_paid
+        FROM users u
+        ORDER BY u.id DESC
+    `);
+
+    res.json({ settings: settings[0], pendingDeposits, pendingWithdrawals, users });
+});
+
+app.post('/api/admin/verify-user/:id', auth, async (req, res) => {
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
+    await pool.query('UPDATE users SET is_email_verified = TRUE, email_otp = NULL, otp_expires_at = NULL WHERE id = ?', [req.params.id]);
+    res.json({ message: 'User email verified!' });
+});const express = require('express');
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
