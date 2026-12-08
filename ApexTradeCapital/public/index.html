@@ -1,22 +1,4 @@
-<div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 mt-6">
-    <h3 class="text-lg font-bold mb-4 text-amber-400">All Users (Deposits &amp; Paid Summary)</h3>
-    <div class="overflow-x-auto">
-      <table class="w-full text-left text-sm">
-        <thead class="border-b border-slate-800 text-slate-400">
-          <tr>
-            <th class="py-2">User</th>
-            <th>Role</th>
-            <th>Total Deposit</th>
-            <th>Total Earned (ROI/IB)</th>
-            <th>Total Paid (Withdrawals)</th>
-            <th>Wallet</th>
-            <th>Email Status</th>
-          </tr>
-        </thead>
-        <tbody id="admin-users-table"></tbody>
-      </table>
-    </div>
-  </div><!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -163,6 +145,26 @@
       <div id="admin-withdrawals" class="space-y-3"></div>
     </div>
   </div>
+
+  <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 mt-6">
+    <h3 class="text-lg font-bold mb-4 text-amber-400">All Users (Deposits &amp; Paid Summary)</h3>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-slate-800 text-slate-400">
+          <tr>
+            <th class="py-2">User</th>
+            <th>Role</th>
+            <th>Total Deposit</th>
+            <th>Total Earned (ROI/IB)</th>
+            <th>Total Paid (Withdrawals)</th>
+            <th>Wallet</th>
+            <th>Email Status</th>
+          </tr>
+        </thead>
+        <tbody id="admin-users-table"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -272,6 +274,26 @@ async function loadDashboard() {
         <button onclick="approveWithdrawal(${w.id})" class="bg-emerald-500 text-slate-950 px-3 py-1 rounded text-xs font-bold">Mark Paid</button>
       </div>
     `).join('') || '<p class="text-sm text-slate-400">No pending withdrawals</p>';
+
+    document.getElementById('admin-users-table').innerHTML = (data.users || []).map(u => `
+      <tr class="border-b border-slate-800">
+        <td class="py-2">
+          <p class="font-bold">${u.full_name}</p>
+          <p class="text-xs text-slate-400">${u.email}</p>
+        </td>
+        <td class="text-xs uppercase">${u.role}</td>
+        <td class="font-bold text-blue-400">$${parseFloat(u.total_deposited || 0).toFixed(2)}</td>
+        <td class="font-bold text-emerald-400">$${parseFloat(u.total_earned || 0).toFixed(2)}</td>
+        <td class="font-bold text-amber-300">$${parseFloat(u.total_withdrawn_paid || 0).toFixed(2)}</td>
+        <td>$${parseFloat(u.main_wallet || 0).toFixed(2)}</td>
+        <td>
+          ${u.is_email_verified
+            ? '<span class="text-xs px-2 py-1 rounded bg-emerald-900 text-emerald-300">Verified</span>'
+            : `<button onclick="verifyUser(${u.id})" class="bg-amber-500 text-slate-950 px-2 py-1 rounded text-xs font-bold">Verify</button>`
+          }
+        </td>
+      </tr>
+    `).join('') || '<tr><td colspan="7" class="py-3 text-slate-400">No users found</td></tr>';
     return;
   }
 
@@ -397,6 +419,11 @@ async function approveDeposit(id) {
 
 async function approveWithdrawal(id) {
   await fetch(`${API}/admin/approve-withdrawal/${id}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  loadDashboard();
+}
+
+async function verifyUser(id) {
+  await fetch(`${API}/admin/verify-user/${id}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
   loadDashboard();
 }
 
