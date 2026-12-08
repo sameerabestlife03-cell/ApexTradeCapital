@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ApexTradeCapital - Trading &amp; IB Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-white font-sans">
+
+<div id="auth-section" class="min-h-screen flex items-center justify-center p-4">
+  <div class="bg-slate-900 p-8 rounded-2xl border border-slate-800 w-full max-w-md shadow-xl">
+    <h2 class="text-2xl font-bold text-center text-emerald-400 mb-6">ApexTradeCapital</h2>
+
+    <div id="login-form">
+      <input id="login-email" type="email" placeholder="Email" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <input id="login-pass" type="password" placeholder="Password" class="w-full p-3 mb-4 rounded-lg bg-slate-800 border border-slate-700" />
+      <button onclick="login()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 p-3 rounded-lg font-bold">Login</button>
+      <p class="text-sm text-center mt-4 text-slate-400">No account? <a href="#" onclick="toggleAuth('register')" class="text-emerald-400">Register</a></p>
+    </div>
+
+    <div id="register-form" class="hidden">
+      <input id="reg-name" type="text" placeholder="Full Name" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <input id="reg-email" type="email" placeholder="Email" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <input id="reg-pass" type="password" placeholder="Password" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <input id="reg-ref" type="text" placeholder="Referral Code (Optional)" class="w-full p-3 mb-4 rounded-lg bg-slate-800 border border-slate-700" />
+      <button onclick="register()" class="w-full bg-blue-600 hover:bg-blue-700 p-3 rounded-lg font-bold">Register &amp; Send OTP</button>
+      <p class="text-sm text-center mt-4 text-slate-400">Have account? <a href="#" onclick="toggleAuth('login')" class="text-emerald-400">Login</a></p>
+    </div>
+
+    <div id="otp-verify-form" class="hidden">
+      <p class="text-sm text-slate-300 mb-3">Enter 6-digit OTP sent to <span id="otp-target-email" class="text-amber-400 font-bold"></span></p>
+      <input id="reg-otp-input" type="text" maxlength="6" placeholder="6-Digit OTP" class="w-full p-3 mb-4 rounded-lg bg-slate-800 border border-slate-700 text-center tracking-widest text-lg" />
+      <button onclick="verifyEmailOtp()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 p-3 rounded-lg font-bold">Verify Email OTP</button>
+    </div>
+  </div>
+</div>
+
+<div id="dashboard-section" class="hidden max-w-6xl mx-auto p-6">
+  <div class="flex justify-between items-center mb-8 border-b border-slate-800 pb-4">
+    <div>
+      <h1 class="text-2xl font-bold text-emerald-400">ApexTradeCapital — <span id="user-name"></span></h1>
+      <p class="text-sm text-slate-400">Referral Code: <span id="user-ref" class="text-amber-400 font-mono font-bold"></span></p>
+    </div>
+    <button onclick="logout()" class="bg-rose-600 px-4 py-2 rounded-lg text-sm font-bold">Logout</button>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+      <p class="text-slate-400 text-sm">Main Wallet Balance</p>
+      <h2 class="text-3xl font-bold text-emerald-400 mt-1">$<span id="wallet-balance">0.00</span></h2>
+      <p class="text-xs text-slate-400 mt-2">Payouts: Monday - Friday only</p>
+    </div>
+
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 md:col-span-2">
+      <div class="flex justify-between items-center mb-2">
+        <p class="text-slate-400 text-sm">2X Capping Progress (Trading Profit + IB Commission)</p>
+        <span id="pkg-status" class="px-2 py-1 text-xs rounded bg-slate-800 text-amber-400">No Active Package</span>
+      </div>
+      <div class="w-full bg-slate-800 rounded-full h-4 mb-2 overflow-hidden">
+        <div id="capping-bar" class="bg-emerald-500 h-4 transition-all" style="width: 0%"></div>
+      </div>
+      <p class="text-sm text-slate-300">Earned: $<span id="earned-amount">0.00</span> / 2X Cap: $<span id="max-limit">0.00</span></p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+      <h3 class="text-lg font-bold mb-4 text-blue-400">1. Invest in a Package</h3>
+      <div class="flex gap-4 items-center bg-slate-950 p-3 rounded-lg mb-4 border border-slate-800">
+        <img id="admin-qr-img" src="/uploads/admin_qr.png" alt="Admin QR" class="w-20 h-20 rounded bg-white p-1 object-contain" onerror="this.style.display='none'" />
+        <div class="text-xs font-mono break-all text-amber-300" id="admin-wallet-display"></div>
+      </div>
+      <select id="package-select" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700"></select>
+      <input id="deposit-txid" type="text" placeholder="Binance TXID / Hash" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <input id="deposit-receipt" type="file" class="w-full text-sm mb-4" />
+      <button onclick="buyPackage()" class="w-full bg-blue-600 hover:bg-blue-700 p-3 rounded-lg font-bold">Submit Investment</button>
+    </div>
+
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+      <h3 class="text-lg font-bold mb-4 text-emerald-400">2. Binance Wallet &amp; Withdraw</h3>
+      <input id="user-binance-addr" type="text" placeholder="Your Binance USDT Address" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <label class="block text-xs text-slate-400 mb-1">Upload Your Binance QR:</label>
+      <input id="user-binance-qr" type="file" class="w-full text-sm mb-3" />
+      <button onclick="saveWallet()" class="w-full bg-slate-700 hover:bg-slate-600 p-2 rounded-lg text-sm font-bold mb-5">Save Wallet &amp; QR</button>
+
+      <div class="flex gap-2 mb-3">
+        <input id="withdraw-amount" type="number" placeholder="Amount ($)" class="w-2/3 p-3 rounded-lg bg-slate-800 border border-slate-700" />
+        <button onclick="sendWithdrawOtp()" class="w-1/3 bg-amber-500 text-slate-950 rounded-lg font-bold text-sm">Send OTP</button>
+      </div>
+      <input id="withdraw-otp-input" type="text" maxlength="6" placeholder="6-Digit Email OTP" class="w-full p-3 mb-3 rounded-lg bg-slate-800 border border-slate-700" />
+      <button onclick="requestWithdraw()" class="w-full bg-emerald-600 hover:bg-emerald-700 p-3 rounded-lg font-bold">Request Withdrawal</button>
+    </div>
+  </div>
+
+  <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+    <h3 class="text-lg font-bold mb-4">Transactions</h3>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-slate-800 text-slate-400">
+          <tr><th class="py-2">Type</th><th>Amount</th><th>Description</th><th>Status</th><th>Date</th></tr>
+        </thead>
+        <tbody id="tx-table"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="admin-section" class="hidden max-w-6xl mx-auto p-6">
+  <div class="flex justify-between items-center mb-6 border-b border-slate-800 pb-4">
+    <h1 class="text-2xl font-bold text-amber-400">ApexTradeCapital — Admin Panel</h1>
+    <button onclick="logout()" class="bg-rose-600 px-4 py-2 rounded-lg text-sm font-bold">Logout</button>
+  </div>
+
+  <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800 mb-6">
+    <h3 class="text-lg font-bold mb-4">Daily Profit, IB Commission &amp; Admin Binance QR</h3>
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div>
+        <label class="text-xs text-slate-400">Daily ROI (%)</label>
+        <input id="set-roi" type="number" step="0.01" class="w-full p-2 rounded bg-slate-800 mt-1" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-400">IB Commission (%)</label>
+        <input id="set-ib" type="number" step="0.01" class="w-full p-2 rounded bg-slate-800 mt-1" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-400">Admin Wallet Address</label>
+        <input id="set-addr" type="text" class="w-full p-2 rounded bg-slate-800 mt-1" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-400">Admin Binance QR</label>
+        <input id="set-qr-file" type="file" accept="image/*" class="w-full text-xs mt-2" />
+      </div>
+    </div>
+    <button onclick="updateAdminSettings()" class="mt-4 bg-amber-500 text-slate-950 font-bold px-6 py-2 rounded-lg">Save Settings</button>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+      <h3 class="text-lg font-bold mb-4 text-blue-400">Pending Deposits</h3>
+      <div id="admin-deposits" class="space-y-3"></div>
+    </div>
+    <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+      <h3 class="text-lg font-bold mb-4 text-emerald-400">Pending Withdrawals</h3>
+      <div id="admin-withdrawals" class="space-y-3"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/api';
+let token = localStorage.getItem('token');
+let role = localStorage.getItem('role');
+let pendingOtpEmail = '';
+
+function toggleAuth(mode) {
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('register-form').classList.add('hidden');
+  document.getElementById('otp-verify-form').classList.add('hidden');
+  if (mode === 'register') document.getElementById('register-form').classList.remove('hidden');
+  else if (mode === 'otp') document.getElementById('otp-verify-form').classList.remove('hidden');
+  else document.getElementById('login-form').classList.remove('hidden');
+}
+
+async function register() {
+  const email = document.getElementById('reg-email').value;
+  const res = await fetch(`${API}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: document.getElementById('reg-name').value,
+      email,
+      password: document.getElementById('reg-pass').value,
+      ref_code: document.getElementById('reg-ref').value
+    })
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+  if (data.requiresOtp) {
+    pendingOtpEmail = email;
+    document.getElementById('otp-target-email').innerText = email;
+    toggleAuth('otp');
+  }
+}
+
+async function verifyEmailOtp() {
+  const res = await fetch(`${API}/verify-email-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: pendingOtpEmail, otp: document.getElementById('reg-otp-input').value })
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+  if (res.ok) toggleAuth('login');
+}
+
+async function login() {
+  const email = document.getElementById('login-email').value;
+  const res = await fetch(`${API}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: document.getElementById('login-pass').value })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('role', data.role);
+    location.reload();
+  } else {
+    alert(data.error);
+    if (data.requiresOtp) {
+      pendingOtpEmail = email;
+      document.getElementById('otp-target-email').innerText = email;
+      toggleAuth('otp');
+    }
+  }
+}
+
+function logout() {
+  localStorage.clear();
+  location.reload();
+}
+
+async function loadDashboard() {
+  if (!token) return;
+  document.getElementById('auth-section').classList.add('hidden');
+
+  if (role === 'admin') {
+    document.getElementById('admin-section').classList.remove('hidden');
+    const res = await fetch(`${API}/admin/data`, { headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json();
+    document.getElementById('set-roi').value = data.settings.daily_roi_percent;
+    document.getElementById('set-ib').value = data.settings.ib_commission_percent;
+    document.getElementById('set-addr').value = data.settings.admin_binance_address;
+
+    document.getElementById('admin-deposits').innerHTML = data.pendingDeposits.map(d => `
+      <div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+        <div>
+          <p class="font-bold">${d.full_name} - $${d.invested_amount} (${d.package_name})</p>
+          <p class="text-xs text-slate-300">TXID: ${d.txid || ''}</p>
+          ${d.receipt_path ? `<a href="${d.receipt_path}" target="_blank" class="text-xs text-blue-400 underline">Receipt</a>` : ''}
+        </div>
+        <button onclick="approveDeposit(${d.id})" class="bg-emerald-500 text-slate-950 px-3 py-1 rounded text-xs font-bold">Approve</button>
+      </div>
+    `).join('') || '<p class="text-sm text-slate-400">No pending deposits</p>';
+
+    document.getElementById('admin-withdrawals').innerHTML = data.pendingWithdrawals.map(w => `
+      <div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+        <div>
+          <p class="font-bold">${w.full_name} - $${w.amount}</p>
+          <p class="text-xs text-slate-300">${w.description}</p>
+          ${w.binance_qr_path ? `<a href="${w.binance_qr_path}" target="_blank" class="text-xs text-amber-400 underline">Binance QR</a>` : ''}
+        </div>
+        <button onclick="approveWithdrawal(${w.id})" class="bg-emerald-500 text-slate-950 px-3 py-1 rounded text-xs font-bold">Mark Paid</button>
+      </div>
+    `).join('') || '<p class="text-sm text-slate-400">No pending withdrawals</p>';
+    return;
+  }
+
+  document.getElementById('dashboard-section').classList.remove('hidden');
+  const res = await fetch(`${API}/dashboard`, { headers: { Authorization: `Bearer ${token}` } });
+  const data = await res.json();
+
+  document.getElementById('user-name').innerText = data.user.full_name;
+  document.getElementById('user-ref').innerText = data.user.referral_code;
+  document.getElementById('wallet-balance').innerText = parseFloat(data.user.main_wallet).toFixed(2);
+  document.getElementById('admin-wallet-display').innerText = data.settings.admin_binance_address;
+  if (data.settings.admin_binance_qr) {
+    const qrEl = document.getElementById('admin-qr-img');
+    qrEl.src = data.settings.admin_binance_qr;
+    qrEl.style.display = 'block';
+  }
+  document.getElementById('user-binance-addr').value = data.user.binance_address || '';
+
+  if (data.activeInvestment) {
+    const inv = data.activeInvestment;
+    const pct = Math.min(100, (inv.total_earned / inv.max_earning_limit) * 100);
+    document.getElementById('pkg-status').innerText = `${inv.package_name} ($${inv.invested_amount}) - ACTIVE`;
+    document.getElementById('earned-amount').innerText = parseFloat(inv.total_earned).toFixed(2);
+    document.getElementById('max-limit').innerText = parseFloat(inv.max_earning_limit).toFixed(2);
+    document.getElementById('capping-bar').style.width = `${pct}%`;
+  }
+
+  document.getElementById('package-select').innerHTML = data.packages.map(p =>
+    `<option value="${p.id}">${p.name} - $${p.amount} (2X Cap: $${p.amount * 2})</option>`
+  ).join('');
+
+  document.getElementById('tx-table').innerHTML = data.transactions.map(t => {
+    const label = t.type === 'trading_profit' ? 'Trading Profit' : t.type === 'ib_commission' ? 'IB Commission' : t.type.toUpperCase();
+    return `<tr class="border-b border-slate-800">
+      <td class="py-2 font-bold text-emerald-400">${label}</td>
+      <td>$${parseFloat(t.amount).toFixed(4)}</td>
+      <td class="text-slate-400">${t.description || ''}</td>
+      <td>${t.status}</td>
+      <td class="text-xs text-slate-400">${new Date(t.created_at).toLocaleDateString()}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function buyPackage() {
+  const formData = new FormData();
+  formData.append('package_id', document.getElementById('package-select').value);
+  formData.append('txid', document.getElementById('deposit-txid').value);
+  const file = document.getElementById('deposit-receipt').files[0];
+  if (file) formData.append('receipt', file);
+
+  const res = await fetch(`${API}/invest`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+  if (res.ok) location.reload();
+}
+
+async function saveWallet() {
+  const formData = new FormData();
+  formData.append('binance_address', document.getElementById('user-binance-addr').value);
+  const file = document.getElementById('user-binance-qr').files[0];
+  if (file) formData.append('qr_image', file);
+
+  const res = await fetch(`${API}/update-wallet`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+}
+
+async function sendWithdrawOtp() {
+  const amount = document.getElementById('withdraw-amount').value;
+  const res = await fetch(`${API}/withdraw/send-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ amount })
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+}
+
+async function requestWithdraw() {
+  const res = await fetch(`${API}/withdraw`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      amount: document.getElementById('withdraw-amount').value,
+      otp: document.getElementById('withdraw-otp-input').value
+    })
+  });
+  const data = await res.json();
+  alert(data.message || data.error);
+  if (res.ok) location.reload();
+}
+
+async function updateAdminSettings() {
+  const formData = new FormData();
+  formData.append('daily_roi_percent', document.getElementById('set-roi').value);
+  formData.append('ib_commission_percent', document.getElementById('set-ib').value);
+  formData.append('admin_binance_address', document.getElementById('set-addr').value);
+  const qrFile = document.getElementById('set-qr-file').files[0];
+  if (qrFile) formData.append('admin_qr', qrFile);
+
+  const res = await fetch(`${API}/admin/settings`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData
+  });
+  const data = await res.json();
+  alert(data.message);
+  loadDashboard();
+}
+
+async function approveDeposit(id) {
+  await fetch(`${API}/admin/approve-deposit/${id}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  loadDashboard();
+}
+
+async function approveWithdrawal(id) {
+  await fetch(`${API}/admin/approve-withdrawal/${id}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  loadDashboard();
+}
+
+loadDashboard();
+</script>
+</body>
+</html>
