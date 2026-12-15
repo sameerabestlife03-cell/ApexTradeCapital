@@ -331,7 +331,7 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
-// 3. User Dashboard Data (Includes My IBs & Package Expiry Progress)
+// 3. User Dashboard Data
 app.get('/api/dashboard', auth, async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -535,7 +535,7 @@ app.post('/api/withdraw', auth, async (req, res) => {
     }
 });
 
-// 7. Admin Panel Data
+// 7. Admin Panel Data (Includes Full Withdrawal History & Deposit History)
 app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
     try {
         await pool.query(`
@@ -552,14 +552,27 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
             LEFT JOIN packages p ON up.package_id = p.id
             WHERE up.status = 'pending' ORDER BY up.created_at DESC
         `);
+        const [allDeposits] = await pool.query(`
+            SELECT up.*, u.full_name, u.email, p.name as package_name
+            FROM user_packages up
+            JOIN users u ON up.user_id = u.id
+            LEFT JOIN packages p ON up.package_id = p.id
+            ORDER BY up.created_at DESC LIMIT 100
+        `);
         const [pendingWithdrawals] = await pool.query(`
             SELECT w.*, u.full_name, u.email
             FROM withdrawals w
             JOIN users u ON w.user_id = u.id
             WHERE w.status = 'pending' ORDER BY w.created_at DESC
         `);
+        const [allWithdrawals] = await pool.query(`
+            SELECT w.*, u.full_name, u.email
+            FROM withdrawals w
+            JOIN users u ON w.user_id = u.id
+            ORDER BY w.created_at DESC LIMIT 150
+        `);
         const [users] = await pool.query(`
-            SELECT u.id, u.full_name, u.email, u.role, u.is_verified,
+            SELECT u.id, u.full_name, u.email, u.role, u.is_verified, u.referral_code,
             COALESCE(u.main_wallet, 0) as main_wallet,
             COALESCE(u.total_earned, 0) as total_earned,
             COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) as total_deposit,
@@ -567,7 +580,14 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
             FROM users u ORDER BY u.id DESC
         `);
 
-        res.json({ settings: settings[0] || {}, pendingDeposits, pendingWithdrawals, users });
+        res.json({
+            settings: settings[0] || {},
+            pendingDeposits,
+            allDeposits,
+            pendingWithdrawals,
+            allWithdrawals,
+            users
+        });
     } catch (err) {
         console.error('Admin Data Error:', err);
         res.status(500).json({ error: err.message });
@@ -606,14 +626,31 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 10. Admin Mark Withdrawal Paid
+// 10. Admin Mark Withdrawal Paid / Reject (Refunds wallet if rejected)
 app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
+    const conn = await pool.getConnection();
     try {
-        await pool.query('UPDATE withdrawals SET status = "paid" WHERE id = ?', [req.params.id]);
-        res.json({ message: 'Withdrawal marked as Paid!' });
+        const action = req.body?.action === 'reject' ? 'rejected' : 'paid';
+        const [rows] = await conn.query('SELECT * FROM withdrawals WHERE id = ?', [req.params.id]);
+        if (rows.length === 0) return res.status(404).json({ error: 'Withdrawal not found' });
+
+        const w = rows[0];
+        if (action === 'rejected' && w.status === 'pending') {
+            const refundAmt = parseFloat(w.amount) || 0;
+            await conn.query('UPDATE users SET main_wallet = COALESCE(main_wallet, 0) + ? WHERE id = ?', [refundAmt, w.user_id]);
+            await conn.query(
+                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "refund", ?, "Withdrawal rejected & refunded")',
+                [w.user_id, refundAmt]
+            );
+        }
+
+        await conn.query('UPDATE withdrawals SET status = ? WHERE id = ?', [action, req.params.id]);
+        res.json({ message: action === 'rejected' ? 'Withdrawal rejected & refunded!' : 'Withdrawal marked as Paid!' });
     } catch (err) {
-        console.error('Withdraw Paid Error:', err);
+        console.error('Withdraw Action Error:', err);
         res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
     }
 });
 
