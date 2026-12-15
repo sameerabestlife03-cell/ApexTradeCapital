@@ -55,9 +55,21 @@ async function initDB() {
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )`);
 
-        try {
-            await conn.query(`ALTER TABLE users ADD COLUMN withdrawal_password VARCHAR(255) AFTER password`);
-        } catch (e) { /* column already exists */ }
+        const alterQueries = [
+            `ALTER TABLE users ADD COLUMN withdrawal_password VARCHAR(255) AFTER password`,
+            `ALTER TABLE users ADD COLUMN referral_code VARCHAR(20) UNIQUE`,
+            `ALTER TABLE users ADD COLUMN referred_by INT DEFAULT NULL`,
+            `ALTER TABLE users ADD COLUMN main_wallet DECIMAL(15,2) DEFAULT 0.00`,
+            `ALTER TABLE users ADD COLUMN total_earned DECIMAL(15,2) DEFAULT 0.00`,
+            `ALTER TABLE users ADD COLUMN binance_address VARCHAR(255)`,
+            `ALTER TABLE users ADD COLUMN binance_qr VARCHAR(255)`,
+            `ALTER TABLE users ADD COLUMN is_verified TINYINT(1) DEFAULT 1`
+        ];
+        for (const q of alterQueries) {
+            try {
+                await conn.query(q);
+            } catch (e) { /* column already exists */ }
+        }
 
         await conn.query(`CREATE TABLE IF NOT EXISTS settings (
             id INT PRIMARY KEY DEFAULT 1,
@@ -221,28 +233,60 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
-// 3. User Dashboard Data
+// 3. User Dashboard Data (Safe against missing columns)
 app.get('/api/dashboard', auth, async (req, res) => {
     try {
-        const [users] = await pool.query(
-            'SELECT id, full_name, email, role, referral_code, main_wallet, total_earned, binance_address, binance_qr, withdrawal_password FROM users WHERE id = ?',
-            [req.user.id]
-        );
+        const [users] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
         if (!users || users.length === 0) {
             return res.status(404).json({ error: 'User not found' });
         }
-        const user = users[0];
-        user.has_withdrawal_password = !!user.withdrawal_password;
-        delete user.withdrawal_password;
 
-        const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
-        const [myPackages] = await pool.query(
-            'SELECT up.*, p.name as package_name FROM user_packages up JOIN packages p ON up.package_id = p.id WHERE up.user_id = ? ORDER BY up.created_at DESC',
-            [req.user.id]
-        );
-        const [withdrawals] = await pool.query('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
-        const [transactions] = await pool.query('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30', [req.user.id]);
-        const [settings] = await pool.query('SELECT * FROM settings WHERE id = 1');
+        const rawUser = users[0];
+        const user = {
+            id: rawUser.id,
+            full_name: rawUser.full_name || '',
+            email: rawUser.email || '',
+            role: rawUser.role || 'user',
+            referral_code: rawUser.referral_code || '',
+            main_wallet: rawUser.main_wallet ?? 0,
+            total_earned: rawUser.total_earned ?? 0,
+            binance_address: rawUser.binance_address || '',
+            binance_qr: rawUser.binance_qr || '',
+            has_withdrawal_password: !!rawUser.withdrawal_password
+        };
+
+        let packages = [];
+        try {
+            const [rows] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
+            packages = rows;
+        } catch (e) { console.error('Packages query warning:', e.message); }
+
+        let myPackages = [];
+        try {
+            const [rows] = await pool.query(
+                'SELECT up.*, p.name as package_name FROM user_packages up JOIN packages p ON up.package_id = p.id WHERE up.user_id = ? ORDER BY up.created_at DESC',
+                [req.user.id]
+            );
+            myPackages = rows;
+        } catch (e) { console.error('UserPackages query warning:', e.message); }
+
+        let withdrawals = [];
+        try {
+            const [rows] = await pool.query('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
+            withdrawals = rows;
+        } catch (e) { console.error('Withdrawals query warning:', e.message); }
+
+        let transactions = [];
+        try {
+            const [rows] = await pool.query('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30', [req.user.id]);
+            transactions = rows;
+        } catch (e) { console.error('Transactions query warning:', e.message); }
+
+        let settings = {};
+        try {
+            const [rows] = await pool.query('SELECT * FROM settings WHERE id = 1');
+            settings = rows[0] || {};
+        } catch (e) { console.error('Settings query warning:', e.message); }
 
         res.json({
             user,
@@ -250,7 +294,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
             myPackages,
             withdrawals,
             transactions,
-            settings: settings[0] || {}
+            settings
         });
     } catch (err) {
         console.error('Dashboard 500 Error:', err);
