@@ -801,4 +801,250 @@
       document.getElementById('my-ibs-list').innerHTML = ibHtml;
       document.getElementById('ib-count-badge').textContent = `${ibs.length} ${ibs.length === 1 ? 'IB' : 'IBs'}`;
 
-      document.getElementById('overview-tx-list').innerHTML = buildTxCardsHtml(txs
+      document.getElementById('overview-tx-list').innerHTML = buildTxCardsHtml(txs.slice(0, 6));
+      document.getElementById('my-tx-list').innerHTML = buildTxCardsHtml(txs);
+    }
+
+    async function handleInvest(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('package_id', document.getElementById('pkg-select').value);
+      fd.append('txid', document.getElementById('invest-txid').value);
+      const file = document.getElementById('invest-receipt').files[0];
+      if (file) fd.append('receipt', file);
+
+      const res = await fetch('/api/invest', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      if (data.error) return alert(data.error);
+      alert(data.message);
+      document.getElementById('invest-txid').value = '';
+      initApp();
+    }
+
+    async function saveWallet(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('binance_address', document.getElementById('u-binance-addr').value);
+      fd.append('new_withdrawal_password', document.getElementById('u-new-wp').value);
+      const file = document.getElementById('u-binance-qr').files[0];
+      if (file) fd.append('binance_qr', file);
+
+      const res = await fetch('/api/user/wallet', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      if (data.error) return alert(data.error);
+      alert(data.message);
+      document.getElementById('u-new-wp').value = '';
+      initApp();
+    }
+
+    async function handleWithdraw(e) {
+      e.preventDefault();
+      const body = {
+        amount: document.getElementById('withdraw-amount').value,
+        withdrawal_password: document.getElementById('withdraw-pw-input').value
+      };
+      const res = await fetch('/api/withdraw', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (data.error) return alert(data.error);
+      alert(data.message);
+      document.getElementById('withdraw-amount').value = '';
+      document.getElementById('withdraw-pw-input').value = '';
+      updateWithdrawPreview();
+      initApp();
+    }
+
+    function renderAdminUsersTable(users) {
+      document.getElementById('adm-users-table').innerHTML = users.map(u => `
+        <tr>
+          <td class="py-3">
+            <div class="font-bold">${u.full_name}</div>
+            <div class="text-xs text-slate-400">${u.email}</div>
+          </td>
+          <td class="py-3 uppercase text-xs">${u.role}</td>
+          <td class="py-3 text-sky-400 font-bold">$${parseFloat(u.total_deposit).toFixed(2)}</td>
+          <td class="py-3 text-emerald-400 font-bold">$${parseFloat(u.total_earned).toFixed(2)}</td>
+          <td class="py-3 text-amber-400 font-bold">$${parseFloat(u.total_paid).toFixed(2)}</td>
+          <td class="py-3">$${parseFloat(u.main_wallet).toFixed(2)}</td>
+          <td class="py-3 flex flex-wrap gap-2">
+            ${u.is_verified ? '<span class="bg-emerald-600/20 text-emerald-400 px-2 py-1 rounded text-xs">Verified</span>' : `<button type="button" onclick="verifyUser(${u.id})" class="bg-amber-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Verify</button>`}
+            <button type="button" onclick="resetUserPw(${u.id}, '${u.email}')" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-1 rounded text-xs">Reset PW</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function filterAdminUsers() {
+      const q = (document.getElementById('adm-user-search')?.value || '').trim().toLowerCase();
+      if (!q) return renderAdminUsersTable(cachedAdminUsers);
+      const filtered = cachedAdminUsers.filter(u =>
+        String(u.full_name || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q)
+      );
+      renderAdminUsersTable(filtered);
+    }
+
+    async function loadAdminData() {
+      const res = await fetch('/api/admin/data', { headers: { Authorization: 'Bearer ' + token } });
+      const data = await res.json();
+
+      const users = Array.isArray(data.users) ? data.users : [];
+      cachedAdminUsers = users;
+      const allW = Array.isArray(data.allWithdrawals) ? data.allWithdrawals : [];
+      const allD = Array.isArray(data.allDeposits) ? data.allDeposits : [];
+      const pendW = Array.isArray(data.pendingWithdrawals) ? data.pendingWithdrawals : [];
+
+      const totalDep = users.reduce((sum, u) => sum + (parseFloat(u.total_deposit) || 0), 0);
+      const totalPaid = users.reduce((sum, u) => sum + (parseFloat(u.total_paid) || 0), 0);
+      const totalPendW = pendW.reduce((sum, w) => sum + (parseFloat(w.amount) || 0), 0);
+
+      document.getElementById('adm-stat-users').textContent = String(users.length);
+      document.getElementById('adm-stat-deposits').textContent = '$' + totalDep.toFixed(2);
+      document.getElementById('adm-stat-pending-w').textContent = '$' + totalPendW.toFixed(2);
+      document.getElementById('adm-stat-paid').textContent = '$' + totalPaid.toFixed(2);
+
+      document.getElementById('adm-roi').value = data.settings.daily_roi_percent ?? 0.50;
+      document.getElementById('adm-ib').value = data.settings.ib_commission_percent ?? 0.50;
+      document.getElementById('adm-wfee').value = data.settings.withdrawal_fee_percent ?? 2.00;
+      document.getElementById('adm-regbonus').value = data.settings.register_free_bonus ?? 25.00;
+      document.getElementById('adm-wallet').value = data.settings.admin_binance_address || '';
+
+      document.getElementById('adm-deposits').innerHTML = data.pendingDeposits.length
+        ? data.pendingDeposits.map(d => `
+          <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center gap-2">
+            <div>
+              <div class="font-bold">${d.full_name} (${d.email})</div>
+              <div class="text-xs text-slate-400">${d.package_name || 'Package'} - $${parseFloat(d.invested_amount || 0).toFixed(2)} | TXID: ${d.txid || '-'}</div>
+            </div>
+            <div class="flex gap-2 shrink-0">
+              <button type="button" onclick="handleDeposit(${d.id}, 'approve')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Approve</button>
+              <button type="button" onclick="handleDeposit(${d.id}, 'reject')" class="bg-red-600 text-white font-bold px-3 py-1 rounded text-xs">Reject</button>
+            </div>
+          </div>`).join('')
+        : '<div class="text-slate-500">No pending deposits</div>';
+
+      document.getElementById('adm-withdrawals').innerHTML = pendW.length
+        ? pendW.map(w => {
+            const reqAmt = parseFloat(w.amount || 0);
+            const feeAmt = parseFloat(w.fee_amount || 0);
+            const netAmt = parseFloat(w.net_amount || Math.max(0, reqAmt - feeAmt));
+            return `
+              <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center gap-2">
+                <div>
+                  <div class="font-bold">${w.full_name} - Req: $${reqAmt.toFixed(2)} <span class="text-emerald-400">(Net: $${netAmt.toFixed(2)})</span></div>
+                  <div class="text-xs text-slate-400 font-mono break-all">${w.binance_address || '-'}</div>
+                </div>
+                <div class="flex gap-2 shrink-0">
+                  <button type="button" onclick="handleWithdrawAction(${w.id}, 'paid')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Mark Paid</button>
+                  <button type="button" onclick="handleWithdrawAction(${w.id}, 'reject')" class="bg-red-600 text-white font-bold px-3 py-1 rounded text-xs">Reject</button>
+                </div>
+              </div>`;
+          }).join('')
+        : '<div class="text-slate-500">No pending withdrawals</div>';
+
+      document.getElementById('adm-w-history-count').textContent = `${allW.length} Records`;
+      document.getElementById('adm-withdrawals-history').innerHTML = allW.length
+        ? allW.map(w => {
+            const dt = w.created_at ? new Date(w.created_at).toLocaleString() : '-';
+            const reqAmt = parseFloat(w.amount || 0);
+            const feeAmt = parseFloat(w.fee_amount || 0);
+            const netAmt = parseFloat(w.net_amount || Math.max(0, reqAmt - feeAmt));
+            return `
+              <tr>
+                <td class="py-3 font-mono text-xs text-slate-400">#${w.id}</td>
+                <td class="py-3">
+                  <div class="font-semibold">${w.full_name}</div>
+                  <div class="text-xs text-slate-400">${w.email}</div>
+                </td>
+                <td class="py-3 font-mono font-bold text-slate-100">$${reqAmt.toFixed(2)}</td>
+                <td class="py-3 font-mono text-xs">
+                  <span class="text-red-300">-$${feeAmt.toFixed(2)}</span> / <strong class="text-emerald-400">$${netAmt.toFixed(2)}</strong>
+                </td>
+                <td class="py-3 font-mono text-xs text-slate-300 break-all">${w.binance_address || '-'}</td>
+                <td class="py-3">${statusBadgeHtml(w.status)}</td>
+                <td class="py-3 text-xs text-slate-400">${dt}</td>
+              </tr>`;
+          }).join('')
+        : '<tr><td colspan="7" class="py-4 text-slate-500">No withdrawal history yet</td></tr>';
+
+      document.getElementById('adm-d-history-count').textContent = `${allD.length} Records`;
+      document.getElementById('adm-deposits-history').innerHTML = allD.length
+        ? allD.map(d => {
+            const earned = parseFloat(d.total_earned || 0).toFixed(2);
+            const lim = parseFloat(d.max_earning_limit || (d.invested_amount * 2) || 0).toFixed(2);
+            return `
+              <tr>
+                <td class="py-3">
+                  <div class="font-semibold">${d.full_name}</div>
+                  <div class="text-xs text-slate-400">${d.email}</div>
+                </td>
+                <td class="py-3 font-medium">${d.package_name || 'Package'}</td>
+                <td class="py-3 font-mono font-bold text-sky-400">$${parseFloat(d.invested_amount || 0).toFixed(2)}</td>
+                <td class="py-3 font-mono text-xs">$${earned} / $${lim}</td>
+                <td class="py-3 text-xs font-mono text-slate-300">
+                  <div>${d.txid || '-'}</div>
+                  ${d.receipt_image ? `<a href="${d.receipt_image}" target="_blank" class="text-amber-400 underline">View Receipt</a>` : ''}
+                </td>
+                <td class="py-3">${statusBadgeHtml(d.status)}</td>
+              </tr>`;
+          }).join('')
+        : '<tr><td colspan="6" class="py-4 text-slate-500">No deposit history yet</td></tr>';
+
+      filterAdminUsers();
+    }
+
+    async function runAdminRoi() {
+      const res = await fetch('/api/admin/run-roi', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      const data = await res.json();
+      alert(data.message || data.error);
+      loadAdminData();
+    }
+
+    async function saveAdminSettings(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('daily_roi_percent', document.getElementById('adm-roi').value);
+      fd.append('ib_commission_percent', document.getElementById('adm-ib').value);
+      fd.append('withdrawal_fee_percent', document.getElementById('adm-wfee').value);
+      fd.append('register_free_bonus', document.getElementById('adm-regbonus').value);
+      fd.append('admin_binance_address', document.getElementById('adm-wallet').value);
+      const file = document.getElementById('adm-qr').files[0];
+      if (file) fd.append('admin_binance_qr', file);
+
+      const res = await fetch('/api/admin/settings', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      alert(data.message || data.error || 'Settings saved!');
+      loadAdminData();
+    }
+
+    async function handleDeposit(id, action) {
+      await fetch(`/api/admin/deposit/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action }) });
+      loadAdminData();
+    }
+
+    async function handleWithdrawAction(id, action) {
+      await fetch(`/api/admin/withdraw/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action }) });
+      loadAdminData();
+    }
+
+    async function verifyUser(id) {
+      await fetch(`/api/admin/verify-user/${id}`, { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      loadAdminData();
+    }
+
+    async function resetUserPw(id, email) {
+      const newPw = prompt(`Enter NEW Login Password for ${email} (leave blank to skip):`);
+      const newWp = prompt(`Enter NEW Withdrawal Password for ${email} (leave blank to skip):`);
+      if (!newPw && !newWp) return;
+
+      const res = await fetch(`/api/admin/reset-password/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ new_password: newPw, new_withdrawal_password: newWp })
+      });
+      const data = await res.json();
+      alert(data.message || data.error);
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
