@@ -256,8 +256,8 @@ app.post('/api/register', async (req, res) => {
         }
 
         let referredBy = null;
-        if (referral_code) {
-            const [refUsers] = await conn.query('SELECT id FROM users WHERE referral_code = ?', [referral_code.trim()]);
+        if (referral_code && referral_code.trim()) {
+            const [refUsers] = await conn.query('SELECT id FROM users WHERE UPPER(referral_code) = UPPER(?)', [referral_code.trim()]);
             if (refUsers.length > 0) referredBy = refUsers[0].id;
         }
 
@@ -331,7 +331,7 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
-// 3. User Dashboard Data
+// 3. User Dashboard Data (Includes My IBs & Package Expiry Progress)
 app.get('/api/dashboard', auth, async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -352,6 +352,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
             full_name: rawUser.full_name || '',
             email: rawUser.email || '',
             role: rawUser.role || 'user',
+            is_verified: rawUser.is_verified ?? 1,
             referral_code: rawUser.referral_code || '',
             main_wallet: rawUser.main_wallet ?? 0,
             total_earned: rawUser.total_earned ?? 0,
@@ -373,11 +374,30 @@ app.get('/api/dashboard', auth, async (req, res) => {
         let myPackages = [];
         try {
             const [rows] = await conn.query(
-                'SELECT up.*, p.name as package_name FROM user_packages up LEFT JOIN packages p ON up.package_id = p.id WHERE up.user_id = ? ORDER BY up.created_at DESC',
+                `SELECT up.*, p.name as package_name,
+                COALESCE(up.max_earning_limit, up.invested_amount * 2) as effective_max_limit,
+                COALESCE(up.total_earned, 0) as effective_earned
+                FROM user_packages up
+                LEFT JOIN packages p ON up.package_id = p.id
+                WHERE up.user_id = ?
+                ORDER BY up.created_at DESC`,
                 [req.user.id]
             );
             myPackages = rows;
         } catch (e) { console.error('UserPackages query warning:', e.message); }
+
+        let myReferrals = [];
+        try {
+            const [rows] = await conn.query(
+                `SELECT u.id, u.full_name, u.email, u.created_at,
+                COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) as total_invested
+                FROM users u
+                WHERE u.referred_by = ?
+                ORDER BY u.id DESC`,
+                [req.user.id]
+            );
+            myReferrals = rows;
+        } catch (e) { console.error('Referrals query warning:', e.message); }
 
         let withdrawals = [];
         try {
@@ -401,6 +421,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
             user,
             packages,
             myPackages,
+            myReferrals,
             withdrawals,
             transactions,
             settings
@@ -433,7 +454,7 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
         params.push(req.user.id);
 
         await pool.query(query, params);
-        res.json({ message: 'Wallet & security settings saved!' });
+        res.json({ message: 'Profile, wallet & security settings saved!' });
     } catch (err) {
         console.error('Wallet Error:', err);
         res.status(500).json({ error: err.message });
@@ -457,7 +478,7 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
             'INSERT INTO user_packages (user_id, package_id, invested_amount, max_earning_limit, total_earned, txid, receipt_image, status) VALUES (?, ?, ?, ?, 0.00, ?, ?, "pending")',
             [req.user.id, pkg.id, amt, maxLimit, (txid || '').trim(), receiptPath]
         );
-        res.json({ message: 'Investment submitted! You can purchase more packages anytime. Waiting for Admin approval.' });
+        res.json({ message: 'Investment submitted! You can buy more packages anytime. Waiting for Admin approval.' });
     } catch (err) {
         console.error('Invest Error:', err);
         res.status(500).json({ error: err.message });
@@ -607,7 +628,7 @@ app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 12. Admin Reset User Password & Withdrawal Password (Checks actual existing columns via SHOW COLUMNS)
+// 12. Admin Reset User Password & Withdrawal Password
 app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
