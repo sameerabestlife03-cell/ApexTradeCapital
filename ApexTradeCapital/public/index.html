@@ -9,34 +9,37 @@
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
 
   <!-- Navbar -->
-  <nav class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
-    <div class="text-xl font-bold text-amber-400">ApexTradeCapital</div>
+  <nav class="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-6 py-4 flex justify-between items-center sticky top-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="text-xl font-extrabold tracking-wide text-amber-400">ApexTradeCapital</div>
+      <span class="hidden sm:inline-block text-[11px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">Trading & IB Portal</span>
+    </div>
     <div id="nav-user" class="hidden flex items-center gap-4">
-      <span id="nav-name" class="text-sm text-slate-300"></span>
-      <button type="button" onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium">Logout</button>
+      <span id="nav-name" class="text-sm font-medium text-slate-300"></span>
+      <button type="button" onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3.5 py-1.5 rounded-lg text-xs font-bold transition">Logout</button>
     </div>
   </nav>
 
   <!-- Auth Section -->
-  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900 p-8 rounded-xl border border-slate-800 shadow-xl">
+  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900 p-8 rounded-2xl border border-slate-800 shadow-2xl">
     <div class="flex gap-4 mb-6 border-b border-slate-800 pb-3">
       <button type="button" id="tab-login" onclick="showTab('login')" class="font-bold text-amber-400 border-b-2 border-amber-400 pb-1">Login</button>
       <button type="button" id="tab-register" onclick="showTab('register')" class="font-bold text-slate-400 pb-1">Register</button>
     </div>
 
-    <div id="auth-msg" class="hidden mb-4 p-3 rounded text-xs font-medium bg-red-950/80 border border-red-700 text-red-200"></div>
+    <div id="auth-msg" class="hidden mb-4 p-3 rounded-lg text-xs font-medium bg-red-950/80 border border-red-700 text-red-200"></div>
 
     <!-- Login Form -->
     <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="login-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <input type="email" id="login-email" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="login-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <input type="password" id="login-password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
-      <button type="submit" id="login-btn" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded">Login</button>
+      <button type="submit" id="login-btn" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Login</button>
       <p class="text-xs text-slate-400 text-center mt-2">Forgot password? Contact Admin to reset your password.</p>
     </form>
 
@@ -44,155 +47,203 @@
     <form id="register-form" onsubmit="handleRegister(event)" class="space-y-4 hidden">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Full Name</label>
-        <input type="text" id="reg-name" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <input type="text" id="reg-name" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="reg-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <input type="email" id="reg-email" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="reg-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <input type="password" id="reg-password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-amber-400 mb-1">Withdrawal Password (PIN / Password for Payouts)</label>
-        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800 border border-amber-500/50 rounded p-2.5 text-sm text-white" />
+        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800 border border-amber-500/50 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
       <div>
-        <label class="block text-xs text-slate-400 mb-1">Referral Code (Optional)</label>
-        <input type="text" id="reg-ref" class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
+        <label class="block text-xs text-slate-400 mb-1">Referral / IB Code (Optional)</label>
+        <input type="text" id="reg-ref" placeholder="e.g. ATC123456" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
-      <button type="submit" id="reg-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded">Create Account</button>
+      <button type="submit" id="reg-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Create Account</button>
     </form>
   </div>
 
   <!-- User Dashboard -->
   <div id="user-dashboard" class="hidden max-w-6xl mx-auto p-6 space-y-8">
+    <!-- Top Stats -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-        <div class="text-xs text-slate-400">Main Wallet Balance</div>
-        <div id="u-wallet" class="text-3xl font-bold text-emerald-400 mt-1">$0.00</div>
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Main Wallet Balance</div>
+        <div id="u-wallet" class="text-3xl font-extrabold text-emerald-400 mt-1.5">$0.00</div>
       </div>
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-        <div class="text-xs text-slate-400">Total Earned (ROI + IB)</div>
-        <div id="u-earned" class="text-3xl font-bold text-amber-400 mt-1">$0.00</div>
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Total Earned (ROI + IB)</div>
+        <div id="u-earned" class="text-3xl font-extrabold text-amber-400 mt-1.5">$0.00</div>
       </div>
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-        <div class="text-xs text-slate-400">Your Referral Code</div>
-        <div id="u-ref" class="text-2xl font-bold text-sky-400 mt-1">-</div>
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Your IB Referral Code</div>
+        <div class="flex items-center justify-between mt-1.5">
+          <div id="u-ref" class="text-2xl font-extrabold text-sky-400">-</div>
+          <button type="button" onclick="copyRefCode()" class="text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 px-2.5 py-1 rounded-lg font-semibold transition">Copy</button>
+        </div>
       </div>
     </div>
 
+    <!-- User Profile Card -->
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 font-extrabold text-lg" id="prof-avatar">U</div>
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h2 id="prof-name" class="text-lg font-bold text-white">-</h2>
+              <span id="prof-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">VERIFIED</span>
+            </div>
+            <div id="prof-email" class="text-xs text-slate-400">-</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/90">
+          <div>
+            <span class="text-slate-400 block">Saved Binance USDT:</span>
+            <span id="prof-wallet-addr" class="font-mono text-emerald-300 break-all">Not set</span>
+          </div>
+          <div>
+            <span class="text-slate-400 block">Withdrawal Password:</span>
+            <span id="prof-wp-status" class="font-semibold text-amber-300">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Invest & Wallet/Withdraw -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <!-- Invest -->
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 space-y-4">
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 space-y-4 shadow-lg">
         <h2 class="text-lg font-bold text-amber-400">1. Invest in a Package</h2>
-        <div class="bg-slate-800 p-3 rounded text-xs space-y-1">
+        <div class="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 text-xs space-y-1.5">
           <div class="text-slate-400">Admin Binance USDT Address:</div>
           <div id="admin-wallet-display" class="font-mono text-amber-300 break-all">-</div>
-          <img id="admin-qr-display" onerror="this.classList.add('hidden')" class="w-32 h-32 object-contain mt-2 hidden rounded border border-slate-700" />
+          <img id="admin-qr-display" onerror="this.classList.add('hidden')" class="w-32 h-32 object-contain mt-2 hidden rounded-lg border border-slate-700" />
         </div>
         <form onsubmit="handleInvest(event)" class="space-y-3">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Select Package</label>
-            <select id="pkg-select" class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm"></select>
+            <select id="pkg-select" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white"></select>
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Binance TXID / Hash</label>
-            <input type="text" id="invest-txid" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+            <input type="text" id="invest-txid" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Payment Screenshot (Optional)</label>
             <input type="file" id="invest-receipt" accept="image/*" class="text-xs text-slate-400" />
           </div>
-          <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded">Submit Investment</button>
+          <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Submit Investment</button>
         </form>
       </div>
 
       <!-- Wallet & Withdraw -->
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 space-y-4">
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 space-y-4 shadow-lg">
         <h2 class="text-lg font-bold text-emerald-400">2. Binance Wallet & Withdraw</h2>
         <form onsubmit="saveWallet(event)" class="space-y-3 border-b border-slate-800 pb-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Your Binance USDT Address</label>
-            <input type="text" id="u-binance-addr" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+            <input type="text" id="u-binance-addr" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">New Withdrawal Password (Leave blank to keep current)</label>
-            <input type="password" id="u-new-wp" placeholder="Set or change withdrawal password" class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+            <input type="password" id="u-new-wp" placeholder="Set or change withdrawal password" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Your Binance QR (Optional)</label>
             <input type="file" id="u-binance-qr" accept="image/*" class="text-xs text-slate-400" />
           </div>
-          <button type="submit" class="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded text-sm font-semibold">Save Wallet & Security</button>
+          <button type="submit" class="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded-lg text-sm font-semibold transition">Save Profile & Security</button>
         </form>
 
         <form onsubmit="handleWithdraw(event)" class="space-y-3">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Withdraw Amount (USD)</label>
-            <input type="number" step="0.01" id="withdraw-amount" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+            <input type="number" step="0.01" id="withdraw-amount" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white" />
           </div>
           <div>
             <label class="block text-xs text-amber-400 mb-1">Enter Withdrawal Password</label>
-            <input type="password" id="withdraw-pw-input" required placeholder="Your Withdrawal Password" class="w-full bg-slate-800 border border-amber-500/50 rounded p-2.5 text-sm" />
+            <input type="password" id="withdraw-pw-input" required placeholder="Your Withdrawal Password" class="w-full bg-slate-800 border border-amber-500/50 rounded-lg p-2.5 text-sm text-white" />
           </div>
-          <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded">Request Withdrawal</button>
+          <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Request Withdrawal</button>
         </form>
       </div>
     </div>
 
+    <!-- My Packages (With Expiry Progress Bar) & My IBs -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-        <h3 class="font-bold text-slate-200 mb-3">My Packages</h3>
-        <div id="my-packages-list" class="space-y-2 text-sm"></div>
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-bold text-slate-100 text-base">My Packages & Expiry Progress</h3>
+          <span class="text-xs text-slate-400">Max Limit Bar</span>
+        </div>
+        <div id="my-packages-list" class="space-y-3 text-sm"></div>
       </div>
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-        <h3 class="font-bold text-slate-200 mb-3">Recent Transactions</h3>
-        <div id="my-tx-list" class="space-y-2 text-sm"></div>
+
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-bold text-sky-400 text-base">My IBs (Referred Users)</h3>
+          <span id="ib-count-badge" class="text-xs bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2.5 py-0.5 rounded-full font-semibold">0 IBs</span>
+        </div>
+        <div id="my-ibs-list" class="space-y-2.5 text-sm"></div>
       </div>
+    </div>
+
+    <!-- Recent Transactions -->
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+      <h3 class="font-bold text-slate-100 text-base mb-4">Recent Transactions</h3>
+      <div id="my-tx-list" class="space-y-2 text-sm"></div>
     </div>
   </div>
 
   <!-- Admin Panel -->
   <div id="admin-dashboard" class="hidden max-w-6xl mx-auto p-6 space-y-8">
-    <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-      <h2 class="text-lg font-bold text-slate-100 mb-4">Daily Profit, IB Commission & Admin Binance QR</h2>
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 class="text-lg font-bold text-slate-100">Daily Profit, IB Commission & Admin Binance QR</h2>
+        <button type="button" onclick="runAdminRoi()" class="bg-sky-500 hover:bg-sky-600 text-slate-950 font-bold px-4 py-1.5 rounded-lg text-xs transition">Run Daily ROI & Check Expiry Now</button>
+      </div>
       <form onsubmit="saveAdminSettings(event)" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
         <div>
           <label class="block text-xs text-slate-400 mb-1">Daily ROI (%)</label>
-          <input type="number" step="0.01" id="adm-roi" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" />
+          <input type="number" step="0.01" id="adm-roi" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm" />
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">IB Commission (%)</label>
-          <input type="number" step="0.01" id="adm-ib" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" />
+          <input type="number" step="0.01" id="adm-ib" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm" />
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Admin Wallet Address</label>
-          <input type="text" id="adm-wallet" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" />
+          <input type="text" id="adm-wallet" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm" />
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Admin Binance QR</label>
           <input type="file" id="adm-qr" accept="image/*" class="text-xs text-slate-400" />
         </div>
         <div>
-          <button type="submit" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-5 py-2 rounded text-sm">Save Settings</button>
+          <button type="submit" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-5 py-2 rounded-lg text-sm transition">Save Settings</button>
         </div>
       </form>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
         <h2 class="text-lg font-bold text-sky-400 mb-3">Pending Deposits</h2>
         <div id="adm-deposits" class="space-y-3 text-sm"></div>
       </div>
-      <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
+      <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
         <h2 class="text-lg font-bold text-emerald-400 mb-3">Pending Withdrawals</h2>
         <div id="adm-withdrawals" class="space-y-3 text-sm"></div>
       </div>
     </div>
 
-    <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 overflow-x-auto">
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 overflow-x-auto shadow-lg">
       <h2 class="text-lg font-bold text-amber-400 mb-4">All Users (Deposits, Paid & Password Reset)</h2>
       <table class="w-full text-left text-sm">
         <thead class="text-xs text-slate-400 border-b border-slate-800">
@@ -219,8 +270,8 @@
       const box = document.getElementById('auth-msg');
       box.textContent = msg;
       box.className = isSuccess
-        ? 'mb-4 p-3 rounded text-xs font-medium bg-emerald-950/80 border border-emerald-700 text-emerald-200'
-        : 'mb-4 p-3 rounded text-xs font-medium bg-red-950/80 border border-red-700 text-red-200';
+        ? 'mb-4 p-3 rounded-lg text-xs font-medium bg-emerald-950/80 border border-emerald-700 text-emerald-200'
+        : 'mb-4 p-3 rounded-lg text-xs font-medium bg-red-950/80 border border-red-700 text-red-200';
       box.classList.remove('hidden');
     }
 
@@ -317,6 +368,13 @@
       document.getElementById('auth-section').classList.remove('hidden');
     }
 
+    function copyRefCode() {
+      const code = document.getElementById('u-ref').textContent.trim();
+      if (!code || code === '-') return;
+      navigator.clipboard?.writeText(code);
+      alert('Referral code copied: ' + code);
+    }
+
     async function initApp() {
       if (!token) return;
       try {
@@ -346,35 +404,116 @@
     }
 
     function renderUserDashboard(data) {
-      document.getElementById('u-wallet').textContent = '$' + (parseFloat(data.user.main_wallet) || 0).toFixed(2);
-      document.getElementById('u-earned').textContent = '$' + (parseFloat(data.user.total_earned) || 0).toFixed(2);
-      document.getElementById('u-ref').textContent = data.user.referral_code || '-';
-      document.getElementById('u-binance-addr').value = data.user.binance_address || '';
+      const u = data.user || {};
+      const wallet = parseFloat(u.main_wallet) || 0;
+      const earned = parseFloat(u.total_earned) || 0;
 
-      document.getElementById('admin-wallet-display').textContent = data.settings.admin_binance_address || '-';
+      document.getElementById('u-wallet').textContent = '$' + wallet.toFixed(2);
+      document.getElementById('u-earned').textContent = '$' + earned.toFixed(2);
+      document.getElementById('u-ref').textContent = u.referral_code || '-';
+      document.getElementById('u-binance-addr').value = u.binance_address || '';
+
+      // Profile details
+      const initial = (u.full_name || 'U').trim().charAt(0).toUpperCase() || 'U';
+      document.getElementById('prof-avatar').textContent = initial;
+      document.getElementById('prof-name').textContent = u.full_name || 'User';
+      document.getElementById('prof-email').textContent = u.email || '';
+      document.getElementById('prof-wallet-addr').textContent = u.binance_address ? u.binance_address : 'Not set yet';
+      document.getElementById('prof-wp-status').textContent = u.has_withdrawal_password ? 'Configured (Protected)' : 'Not set yet';
+      const badge = document.getElementById('prof-badge');
+      if (u.is_verified) {
+        badge.textContent = 'VERIFIED';
+        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      } else {
+        badge.textContent = 'UNVERIFIED';
+        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+      }
+
+      document.getElementById('admin-wallet-display').textContent = data.settings?.admin_binance_address || '-';
       const img = document.getElementById('admin-qr-display');
-      if (data.settings.admin_binance_qr) {
+      if (data.settings?.admin_binance_qr) {
         img.src = data.settings.admin_binance_qr;
         img.classList.remove('hidden');
       } else {
         img.classList.add('hidden');
       }
 
+      // Packages dropdown
       const sel = document.getElementById('pkg-select');
       const pkgs = Array.isArray(data.packages) ? data.packages : [];
       sel.innerHTML = pkgs.map(p => {
         const amt = parseFloat(p.amount) || 0;
-        const mult = parseFloat(p.max_multiplier) || 2;
+        const mult = parseFloat(p.max_multiplier) > 0 ? parseFloat(p.max_multiplier) : 2;
         const maxAmt = amt * mult;
         return `<option value="${p.id}">${p.name} - $${amt.toFixed(2)} (${mult}X Max: $${maxAmt.toFixed(2)})</option>`;
       }).join('');
 
-      document.getElementById('my-packages-list').innerHTML = data.myPackages.length
-        ? data.myPackages.map(p => `<div class="bg-slate-800 p-3 rounded flex justify-between"><span>${p.package_name} ($${parseFloat(p.invested_amount || 0).toFixed(2)})</span><span class="uppercase text-xs font-bold text-amber-400">${p.status}</span></div>`).join('')
+      // My Packages with Expiry Progress Bar
+      const myPkgs = Array.isArray(data.myPackages) ? data.myPackages : [];
+      document.getElementById('my-packages-list').innerHTML = myPkgs.length
+        ? myPkgs.map(p => {
+            const invested = parseFloat(p.invested_amount) || 0;
+            const pkgEarned = parseFloat(p.effective_earned ?? p.total_earned) || 0;
+            const maxLim = parseFloat(p.effective_max_limit ?? p.max_earning_limit) > 0
+              ? parseFloat(p.effective_max_limit ?? p.max_earning_limit)
+              : invested * 2;
+            const pct = maxLim > 0 ? Math.min(100, Math.max(0, (pkgEarned / maxLim) * 100)) : 0;
+            const isExpired = String(p.status).toLowerCase() === 'expired' || pct >= 100;
+            const statusText = isExpired ? 'EXPIRED' : String(p.status || 'pending').toUpperCase();
+            const statusClass = isExpired
+              ? 'bg-red-500/15 text-red-300 border-red-500/30'
+              : (String(p.status).toLowerCase() === 'active'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30');
+            const barClass = isExpired ? 'bg-red-500' : (pct >= 75 ? 'bg-amber-400' : 'bg-emerald-400');
+
+            return `
+              <div class="bg-slate-950/75 p-3.5 rounded-xl border border-slate-800 space-y-2">
+                <div class="flex justify-between items-center">
+                  <div>
+                    <span class="font-bold text-white">${p.package_name || 'Package'}</span>
+                    <span class="text-xs text-slate-400 ml-1.5">($${invested.toFixed(2)})</span>
+                  </div>
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${statusClass}">${statusText}</span>
+                </div>
+                <div class="flex justify-between text-xs text-slate-400">
+                  <span>Earned: <strong class="text-emerald-300">$${pkgEarned.toFixed(2)}</strong> / Max: <strong class="text-amber-300">$${maxLim.toFixed(2)}</strong></span>
+                  <span class="font-mono font-semibold text-slate-200">${pct.toFixed(1)}%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                  <div class="h-full ${barClass} transition-all duration-300" style="width: ${pct.toFixed(1)}%"></div>
+                </div>
+              </div>`;
+          }).join('')
         : '<div class="text-slate-500">No packages yet</div>';
 
-      document.getElementById('my-tx-list').innerHTML = data.transactions.length
-        ? data.transactions.map(t => `<div class="bg-slate-800 p-2.5 rounded flex justify-between"><span>${t.description}</span><span class="font-mono ${t.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}">$${parseFloat(t.amount || 0).toFixed(2)}</span></div>`).join('')
+      // My IBs (Referred Users)
+      const ibs = Array.isArray(data.myReferrals) ? data.myReferrals : [];
+      document.getElementById('ib-count-badge').textContent = `${ibs.length} ${ibs.length === 1 ? 'IB' : 'IBs'}`;
+      document.getElementById('my-ibs-list').innerHTML = ibs.length
+        ? ibs.map(ib => `
+            <div class="bg-slate-950/75 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div>
+                <div class="font-semibold text-slate-100">${ib.full_name}</div>
+                <div class="text-xs text-slate-400">${ib.email}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-xs font-bold text-sky-400">$${parseFloat(ib.total_invested || 0).toFixed(2)}</div>
+                <div class="text-[11px] text-slate-500">Active/Expired Inv</div>
+              </div>
+            </div>`).join('')
+        : '<div class="text-slate-500">No referred IBs yet. Share your code to invite IBs!</div>';
+
+      // Recent Transactions
+      const txs = Array.isArray(data.transactions) ? data.transactions : [];
+      document.getElementById('my-tx-list').innerHTML = txs.length
+        ? txs.map(t => {
+            const amt = parseFloat(t.amount) || 0;
+            return `<div class="bg-slate-950/75 p-2.5 rounded-xl border border-slate-800 flex justify-between items-center">
+              <span class="text-slate-200">${t.description}</span>
+              <span class="font-mono font-semibold ${amt >= 0 ? 'text-emerald-400' : 'text-red-400'}">$${amt.toFixed(2)}</span>
+            </div>`;
+          }).join('')
         : '<div class="text-slate-500">No transactions yet</div>';
     }
 
@@ -390,6 +529,7 @@
       const data = await res.json();
       if (data.error) return alert(data.error);
       alert(data.message);
+      document.getElementById('invest-txid').value = '';
       initApp();
     }
 
@@ -406,6 +546,7 @@
       if (data.error) return alert(data.error);
       alert(data.message);
       document.getElementById('u-new-wp').value = '';
+      initApp();
     }
 
     async function handleWithdraw(e) {
@@ -433,7 +574,7 @@
 
       document.getElementById('adm-deposits').innerHTML = data.pendingDeposits.length
         ? data.pendingDeposits.map(d => `
-          <div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+          <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center">
             <div>
               <div class="font-bold">${d.full_name} (${d.email})</div>
               <div class="text-xs text-slate-400">${d.package_name} - $${d.invested_amount} | TXID: ${d.txid}</div>
@@ -447,7 +588,7 @@
 
       document.getElementById('adm-withdrawals').innerHTML = data.pendingWithdrawals.length
         ? data.pendingWithdrawals.map(w => `
-          <div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+          <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center">
             <div>
               <div class="font-bold">${w.full_name} - $${w.amount}</div>
               <div class="text-xs text-slate-400 font-mono">${w.binance_address}</div>
@@ -472,6 +613,13 @@
             <button type="button" onclick="resetUserPw(${u.id}, '${u.email}')" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-1 rounded text-xs">Reset PW</button>
           </td>
         </tr>`).join('');
+    }
+
+    async function runAdminRoi() {
+      const res = await fetch('/api/admin/run-roi', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      const data = await res.json();
+      alert(data.message || data.error);
+      loadAdminData();
     }
 
     async function saveAdminSettings(e) {
