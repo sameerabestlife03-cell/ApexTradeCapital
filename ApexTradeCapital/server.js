@@ -22,7 +22,9 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage });
 
-const JWT_SECRET = process.env.JWT_SECRET || 'apextradecapital_secret_key_2026';
+const JWT_SECRET =
+    process.env.JWT_SECRET ||
+    `${process.env.MYSQLDATABASE || process.env.DB_NAME || 'apextradecapital'}_stable_jwt_key_2026`;
 
 const pool = mysql.createPool({
     host: process.env.MYSQLHOST || process.env.DB_HOST || 'localhost',
@@ -183,7 +185,7 @@ function auth(req, res, next) {
         next();
     } catch (err) {
         console.error('Auth error:', err.message);
-        res.status(401).json({ error: 'Invalid token' });
+        res.status(401).json({ error: 'Session expired. Please login again.' });
     }
 }
 
@@ -265,7 +267,7 @@ async function runDailyRoiCycle() {
     }
 }
 
-// 1. Register (Includes Register Free / Welcome Bonus)
+// 1. Register
 app.post('/api/register', async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -639,7 +641,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 8. Admin Update Settings (Includes Withdrawal Fee % & Register Free Bonus)
+// 8. Admin Update Settings
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
     try {
         const {
