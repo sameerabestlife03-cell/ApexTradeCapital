@@ -1,5 +1,45 @@
 const express = require('express');
-const mysql = require('mysql2/promise');
+// 2. Login
+app.post('/api/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+        const cleanEmail = (email || '').trim().toLowerCase();
+        if (!cleanEmail || !password) {
+            return res.status(400).json({ error: 'Email and password are required' });
+        }
+
+        const [users] = await pool.query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+        if (users.length === 0) return res.status(400).json({ error: 'Email not found' });
+
+        const user = users[0];
+        const storedHash = user.password || user.password_hash || '';
+        if (!storedHash) {
+            return res.status(400).json({ error: 'Password not set for this account. Please ask Admin to reset password.' });
+        }
+
+        const valid = await bcrypt.compare(String(password), String(storedHash));
+        if (!valid) return res.status(400).json({ error: 'Invalid password' });
+
+        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+        res.json({
+            token,
+            user: {
+                id: user.id,
+                full_name: user.full_name,
+                email: user.email,
+                role: user.role,
+                referral_code: user.referral_code,
+                main_wallet: user.main_wallet,
+                total_earned: user.total_earned,
+                binance_address: user.binance_address,
+                binance_qr: user.binance_qr,
+                has_withdrawal_password: !!user.withdrawal_password
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
