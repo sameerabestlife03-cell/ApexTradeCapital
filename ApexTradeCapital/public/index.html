@@ -13,28 +13,30 @@
     <div class="text-xl font-bold text-amber-400">ApexTradeCapital</div>
     <div id="nav-user" class="hidden flex items-center gap-4">
       <span id="nav-name" class="text-sm text-slate-300"></span>
-      <button onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium">Logout</button>
+      <button type="button" onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-sm font-medium">Logout</button>
     </div>
   </nav>
 
   <!-- Auth Section -->
   <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900 p-8 rounded-xl border border-slate-800 shadow-xl">
     <div class="flex gap-4 mb-6 border-b border-slate-800 pb-3">
-      <button id="tab-login" onclick="showTab('login')" class="font-bold text-amber-400 border-b-2 border-amber-400 pb-1">Login</button>
-      <button id="tab-register" onclick="showTab('register')" class="font-bold text-slate-400 pb-1">Register</button>
+      <button type="button" id="tab-login" onclick="showTab('login')" class="font-bold text-amber-400 border-b-2 border-amber-400 pb-1">Login</button>
+      <button type="button" id="tab-register" onclick="showTab('register')" class="font-bold text-slate-400 pb-1">Register</button>
     </div>
+
+    <div id="auth-msg" class="hidden mb-4 p-3 rounded text-xs font-medium bg-red-950/80 border border-red-700 text-red-200"></div>
 
     <!-- Login Form -->
     <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="login-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="email" id="login-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="login-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="password" id="login-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
-      <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded">Login</button>
+      <button type="submit" id="login-btn" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded">Login</button>
       <p class="text-xs text-slate-400 text-center mt-2">Forgot password? Contact Admin to reset your password.</p>
     </form>
 
@@ -42,31 +44,30 @@
     <form id="register-form" onsubmit="handleRegister(event)" class="space-y-4 hidden">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Full Name</label>
-        <input type="text" id="reg-name" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="text" id="reg-name" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="reg-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="email" id="reg-email" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="reg-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="password" id="reg-password" required class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
       <div>
         <label class="block text-xs text-amber-400 mb-1">Withdrawal Password (PIN / Password for Payouts)</label>
-        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800 border border-amber-500/50 rounded p-2.5 text-sm" />
+        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800 border border-amber-500/50 rounded p-2.5 text-sm text-white" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Referral Code (Optional)</label>
-        <input type="text" id="reg-ref" class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm" />
+        <input type="text" id="reg-ref" class="w-full bg-slate-800 border border-slate-700 rounded p-2.5 text-sm text-white" />
       </div>
-      <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded">Create Account</button>
+      <button type="submit" id="reg-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded">Create Account</button>
     </form>
   </div>
 
   <!-- User Dashboard -->
   <div id="user-dashboard" class="hidden max-w-6xl mx-auto p-6 space-y-8">
-    <!-- Top Cards -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
       <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
         <div class="text-xs text-slate-400">Main Wallet Balance</div>
@@ -82,7 +83,6 @@
       </div>
     </div>
 
-    <!-- Invest & Withdraw Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <!-- Invest -->
       <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 space-y-4">
@@ -142,7 +142,6 @@
       </div>
     </div>
 
-    <!-- My Packages & History -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
         <h3 class="font-bold text-slate-200 mb-3">My Packages</h3>
@@ -157,7 +156,6 @@
 
   <!-- Admin Panel -->
   <div id="admin-dashboard" class="hidden max-w-6xl mx-auto p-6 space-y-8">
-    <!-- Settings -->
     <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
       <h2 class="text-lg font-bold text-slate-100 mb-4">Daily Profit, IB Commission & Admin Binance QR</h2>
       <form onsubmit="saveAdminSettings(event)" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
@@ -183,7 +181,6 @@
       </form>
     </div>
 
-    <!-- Pending Deposits & Withdrawals -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
         <h2 class="text-lg font-bold text-sky-400 mb-3">Pending Deposits</h2>
@@ -195,7 +192,6 @@
       </div>
     </div>
 
-    <!-- All Users Table -->
     <div class="bg-slate-900 p-6 rounded-xl border border-slate-800 overflow-x-auto">
       <h2 class="text-lg font-bold text-amber-400 mb-4">All Users (Deposits, Paid & Password Reset)</h2>
       <table class="w-full text-left text-sm">
@@ -219,7 +215,21 @@
     const API = '';
     let token = localStorage.getItem('token');
 
+    function setAuthMsg(msg, isSuccess = false) {
+      const box = document.getElementById('auth-msg');
+      box.textContent = msg;
+      box.className = isSuccess
+        ? 'mb-4 p-3 rounded text-xs font-medium bg-emerald-950/80 border border-emerald-700 text-emerald-200'
+        : 'mb-4 p-3 rounded text-xs font-medium bg-red-950/80 border border-red-700 text-red-200';
+      box.classList.remove('hidden');
+    }
+
+    function clearAuthMsg() {
+      document.getElementById('auth-msg').classList.add('hidden');
+    }
+
     function showTab(tab) {
+      clearAuthMsg();
       document.getElementById('login-form').classList.toggle('hidden', tab !== 'login');
       document.getElementById('register-form').classList.toggle('hidden', tab !== 'register');
       document.getElementById('tab-login').className = tab === 'login' ? 'font-bold text-amber-400 border-b-2 border-amber-400 pb-1' : 'font-bold text-slate-400 pb-1';
@@ -228,56 +238,110 @@
 
     async function handleRegister(e) {
       e.preventDefault();
-      const body = {
-        full_name: document.getElementById('reg-name').value,
-        email: document.getElementById('reg-email').value,
-        password: document.getElementById('reg-password').value,
-        withdrawal_password: document.getElementById('reg-withdraw-password').value,
-        referral_code: document.getElementById('reg-ref').value
-      };
-      const res = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (data.error) return alert(data.error);
-      alert(data.message);
-      showTab('login');
-      document.getElementById('login-email').value = body.email;
+      clearAuthMsg();
+      const btn = document.getElementById('reg-btn');
+      btn.disabled = true;
+      btn.textContent = 'Creating...';
+
+      try {
+        const body = {
+          full_name: document.getElementById('reg-name').value.trim(),
+          email: document.getElementById('reg-email').value.trim(),
+          password: document.getElementById('reg-password').value,
+          withdrawal_password: document.getElementById('reg-withdraw-password').value,
+          referral_code: document.getElementById('reg-ref').value.trim()
+        };
+        const res = await fetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          setAuthMsg(data.error || 'Registration failed');
+          return;
+        }
+        showTab('login');
+        document.getElementById('login-email').value = body.email;
+        setAuthMsg(data.message || 'Registration successful! You can login now.', true);
+      } catch (err) {
+        setAuthMsg('Network error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+      }
     }
 
     async function handleLogin(e) {
       e.preventDefault();
-      const body = {
-        email: document.getElementById('login-email').value,
-        password: document.getElementById('login-password').value
-      };
-      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (data.error) return alert(data.error);
-      localStorage.setItem('token', data.token);
-      token = data.token;
-      initApp();
+      clearAuthMsg();
+      const btn = document.getElementById('login-btn');
+      btn.disabled = true;
+      btn.textContent = 'Logging in...';
+
+      try {
+        const body = {
+          email: document.getElementById('login-email').value.trim(),
+          password: document.getElementById('login-password').value
+        };
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const text = await res.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch { data = { error: 'Server returned non-JSON: ' + text.slice(0, 120) }; }
+
+        if (!res.ok || data.error) {
+          setAuthMsg(data.error || `Login failed (Status ${res.status})`);
+          return;
+        }
+        localStorage.setItem('token', data.token);
+        token = data.token;
+        await initApp();
+      } catch (err) {
+        setAuthMsg('Network error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Login';
+      }
     }
 
     function logout() {
       localStorage.removeItem('token');
-      location.reload();
+      token = null;
+      document.getElementById('nav-user').classList.add('hidden');
+      document.getElementById('user-dashboard').classList.add('hidden');
+      document.getElementById('admin-dashboard').classList.add('hidden');
+      document.getElementById('auth-section').classList.remove('hidden');
     }
 
     async function initApp() {
       if (!token) return;
-      const res = await fetch('/api/dashboard', { headers: { Authorization: 'Bearer ' + token } });
-      if (!res.ok) return logout();
-      const data = await res.json();
+      try {
+        const res = await fetch('/api/dashboard', { headers: { Authorization: 'Bearer ' + token } });
+        if (!res.ok) {
+          logout();
+          return;
+        }
+        const data = await res.json();
 
-      document.getElementById('auth-section').classList.add('hidden');
-      document.getElementById('nav-user').classList.remove('hidden');
-      document.getElementById('nav-name').textContent = `${data.user.full_name} (${data.user.role.toUpperCase()})`;
+        document.getElementById('auth-section').classList.add('hidden');
+        document.getElementById('nav-user').classList.remove('hidden');
+        document.getElementById('nav-name').textContent = `${data.user.full_name} (${data.user.role.toUpperCase()})`;
 
-      if (data.user.role === 'admin') {
-        document.getElementById('admin-dashboard').classList.remove('hidden');
-        loadAdminData();
-      } else {
-        document.getElementById('user-dashboard').classList.remove('hidden');
-        renderUserDashboard(data);
+        if (data.user.role === 'admin') {
+          document.getElementById('admin-dashboard').classList.remove('hidden');
+          document.getElementById('user-dashboard').classList.add('hidden');
+          await loadAdminData();
+        } else {
+          document.getElementById('user-dashboard').classList.remove('hidden');
+          document.getElementById('admin-dashboard').classList.add('hidden');
+          renderUserDashboard(data);
+        }
+      } catch (err) {
+        console.error(err);
       }
     }
 
@@ -367,8 +431,8 @@
               <div class="text-xs text-slate-400">${d.package_name} - $${d.invested_amount} | TXID: ${d.txid}</div>
             </div>
             <div class="flex gap-2">
-              <button onclick="handleDeposit(${d.id}, 'approve')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Approve</button>
-              <button onclick="handleDeposit(${d.id}, 'reject')" class="bg-red-600 text-white font-bold px-3 py-1 rounded text-xs">Reject</button>
+              <button type="button" onclick="handleDeposit(${d.id}, 'approve')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Approve</button>
+              <button type="button" onclick="handleDeposit(${d.id}, 'reject')" class="bg-red-600 text-white font-bold px-3 py-1 rounded text-xs">Reject</button>
             </div>
           </div>`).join('')
         : '<div class="text-slate-500">No pending deposits</div>';
@@ -380,7 +444,7 @@
               <div class="font-bold">${w.full_name} - $${w.amount}</div>
               <div class="text-xs text-slate-400 font-mono">${w.binance_address}</div>
             </div>
-            <button onclick="markPaid(${w.id})" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Mark Paid</button>
+            <button type="button" onclick="markPaid(${w.id})" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Mark Paid</button>
           </div>`).join('')
         : '<div class="text-slate-500">No pending withdrawals</div>';
 
@@ -396,8 +460,8 @@
           <td class="py-3 text-amber-400 font-bold">$${parseFloat(u.total_paid).toFixed(2)}</td>
           <td class="py-3">$${parseFloat(u.main_wallet).toFixed(2)}</td>
           <td class="py-3 flex gap-2">
-            ${u.is_verified ? '<span class="bg-emerald-600/20 text-emerald-400 px-2 py-1 rounded text-xs">Verified</span>' : `<button onclick="verifyUser(${u.id})" class="bg-amber-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Verify</button>`}
-            <button onclick="resetUserPw(${u.id}, '${u.email}')" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-1 rounded text-xs">Reset PW</button>
+            ${u.is_verified ? '<span class="bg-emerald-600/20 text-emerald-400 px-2 py-1 rounded text-xs">Verified</span>' : `<button type="button" onclick="verifyUser(${u.id})" class="bg-amber-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Verify</button>`}
+            <button type="button" onclick="resetUserPw(${u.id}, '${u.email}')" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-1 rounded text-xs">Reset PW</button>
           </td>
         </tr>`).join('');
     }
