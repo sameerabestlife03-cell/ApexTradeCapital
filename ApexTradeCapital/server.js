@@ -53,6 +53,7 @@ async function initDB() {
             withdrawal_password VARCHAR(255),
             role ENUM('user', 'admin') DEFAULT 'user',
             is_verified TINYINT(1) DEFAULT 1,
+            first_pkg_fee_charged TINYINT(1) DEFAULT 0,
             otp_code VARCHAR(10),
             referral_code VARCHAR(20) UNIQUE,
             referred_by INT DEFAULT NULL,
@@ -71,7 +72,8 @@ async function initDB() {
             `ALTER TABLE users ADD COLUMN total_earned DECIMAL(15,2) DEFAULT 0.00`,
             `ALTER TABLE users ADD COLUMN binance_address VARCHAR(255)`,
             `ALTER TABLE users ADD COLUMN binance_qr VARCHAR(255)`,
-            `ALTER TABLE users ADD COLUMN is_verified TINYINT(1) DEFAULT 1`
+            `ALTER TABLE users ADD COLUMN is_verified TINYINT(1) DEFAULT 1`,
+            `ALTER TABLE users ADD COLUMN first_pkg_fee_charged TINYINT(1) DEFAULT 0`
         ];
         for (const q of alterQueries) {
             try {
@@ -84,7 +86,7 @@ async function initDB() {
             daily_roi_percent DECIMAL(5,2) DEFAULT 0.50,
             ib_commission_percent DECIMAL(5,2) DEFAULT 0.50,
             withdrawal_fee_percent DECIMAL(5,2) DEFAULT 2.00,
-            register_free_bonus DECIMAL(15,2) DEFAULT 5.00,
+            register_free_bonus DECIMAL(15,2) DEFAULT 25.00,
             min_withdrawal DECIMAL(15,2) DEFAULT 10.00,
             admin_binance_address VARCHAR(255) DEFAULT '0xc38f3218dfc9422c8bd1ea0d39a',
             admin_binance_qr VARCHAR(255) DEFAULT ''
@@ -92,7 +94,7 @@ async function initDB() {
 
         const settingsAlter = [
             `ALTER TABLE settings ADD COLUMN withdrawal_fee_percent DECIMAL(5,2) DEFAULT 2.00`,
-            `ALTER TABLE settings ADD COLUMN register_free_bonus DECIMAL(15,2) DEFAULT 5.00`
+            `ALTER TABLE settings ADD COLUMN register_free_bonus DECIMAL(15,2) DEFAULT 25.00`
         ];
         for (const q of settingsAlter) {
             try {
@@ -100,7 +102,7 @@ async function initDB() {
             } catch (e) { /* exists */ }
         }
 
-        await conn.query(`INSERT IGNORE INTO settings (id, daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, min_withdrawal) VALUES (1, 0.50, 0.50, 2.00, 5.00, 10.00)`);
+        await conn.query(`INSERT IGNORE INTO settings (id, daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, min_withdrawal) VALUES (1, 0.50, 0.50, 2.00, 25.00, 10.00)`);
 
         await conn.query(`CREATE TABLE IF NOT EXISTS packages (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -267,7 +269,36 @@ async function runDailyRoiCycle() {
     }
 }
 
-// 1. Register
+// Credit one-time first-package company fee to Admin/Company account
+async function creditFirstPackageCompanyFee(conn, buyerUserId, buyerEmail) {
+    const [buyerRows] = await conn.query('SELECT first_pkg_fee_charged FROM users WHERE id = ?', [buyerUserId]);
+    if (!buyerRows.length || Number(buyerRows[0].first_pkg_fee_charged) === 1) {
+        return 0;
+    }
+
+    const [settingsRows] = await conn.query('SELECT register_free_bonus FROM settings WHERE id = 1');
+    const feeAmt = parseFloat(settingsRows[0]?.register_free_bonus) || 0;
+
+    await conn.query('UPDATE users SET first_pkg_fee_charged = 1 WHERE id = ?', [buyerUserId]);
+
+    if (feeAmt > 0) {
+        const [admins] = await conn.query('SELECT id FROM users WHERE role = "admin" ORDER BY id ASC LIMIT 1');
+        if (admins.length > 0) {
+            const adminId = admins[0].id;
+            await conn.query(
+                'UPDATE users SET main_wallet = COALESCE(main_wallet, 0) + ?, total_earned = COALESCE(total_earned, 0) + ? WHERE id = ?',
+                [feeAmt, feeAmt, adminId]
+            );
+            await conn.query(
+                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "company_register_fee", ?, ?)',
+                [adminId, feeAmt, `First Package Company Fee from ${buyerEmail || 'User #' + buyerUserId}`]
+            );
+        }
+    }
+    return feeAmt;
+}
+
+// 1. Register (No free wallet credit on registration; fee applies on first package purchase)
 app.post('/api/register', async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -287,9 +318,6 @@ app.post('/api/register', async (req, res) => {
             if (refUsers.length > 0) referredBy = refUsers[0].id;
         }
 
-        const [settingsRows] = await conn.query('SELECT * FROM settings WHERE id = 1');
-        const freeBonus = parseFloat(settingsRows[0]?.register_free_bonus) || 0;
-
         const hashedPassword = await bcrypt.hash(String(password), 10);
         const hashedWithdrawPw = await bcrypt.hash(String(withdrawal_password), 10);
         const myRefCode = 'ATC' + Math.floor(100000 + Math.random() * 900000);
@@ -302,25 +330,14 @@ app.post('/api/register', async (req, res) => {
         if (cols.includes('password_hash')) { insertCols.push('password_hash'); insertVals.push(hashedPassword); }
         if (cols.includes('withdrawal_password')) { insertCols.push('withdrawal_password'); insertVals.push(hashedWithdrawPw); }
         if (cols.includes('is_verified')) { insertCols.push('is_verified'); insertVals.push(1); }
+        if (cols.includes('first_pkg_fee_charged')) { insertCols.push('first_pkg_fee_charged'); insertVals.push(0); }
         if (cols.includes('referral_code')) { insertCols.push('referral_code'); insertVals.push(myRefCode); }
         if (cols.includes('referred_by')) { insertCols.push('referred_by'); insertVals.push(referredBy); }
-        if (cols.includes('main_wallet')) { insertCols.push('main_wallet'); insertVals.push(freeBonus); }
 
         const placeholders = insertCols.map(() => '?').join(', ');
-        const [insResult] = await conn.query(`INSERT INTO users (${insertCols.join(', ')}) VALUES (${placeholders})`, insertVals);
+        await conn.query(`INSERT INTO users (${insertCols.join(', ')}) VALUES (${placeholders})`, insertVals);
 
-        if (freeBonus > 0 && insResult?.insertId) {
-            await conn.query(
-                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "welcome_bonus", ?, "Registration Free Bonus")',
-                [insResult.insertId, freeBonus]
-            );
-        }
-
-        res.json({
-            message: freeBonus > 0
-                ? `Registration successful! $${freeBonus.toFixed(2)} free bonus added to your wallet.`
-                : 'Registration successful! You can login immediately.'
-        });
+        res.json({ message: 'Registration successful! You can login immediately.' });
     } catch (err) {
         console.error('Register Error:', err);
         res.status(500).json({ error: err.message });
@@ -394,6 +411,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
             email: rawUser.email || '',
             role: rawUser.role || 'user',
             is_verified: rawUser.is_verified ?? 1,
+            first_pkg_fee_charged: rawUser.first_pkg_fee_charged ?? 0,
             referral_code: rawUser.referral_code || '',
             main_wallet: rawUser.main_wallet ?? 0,
             total_earned: rawUser.total_earned ?? 0,
@@ -502,11 +520,12 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
     }
 });
 
-// 5. Submit Investment (Unlimited packages allowed)
+// 5. Submit Investment (Unlimited packages allowed; first package charges one-time company fee)
 app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
+    const conn = await pool.getConnection();
     try {
         const { package_id, txid } = req.body;
-        const [pkgs] = await pool.query('SELECT * FROM packages WHERE id = ?', [package_id]);
+        const [pkgs] = await conn.query('SELECT * FROM packages WHERE id = ?', [package_id]);
         if (pkgs.length === 0) return res.status(400).json({ error: 'Invalid package' });
 
         const pkg = pkgs[0];
@@ -515,14 +534,24 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
         const maxLimit = amt * mult;
         const receiptPath = req.file ? '/uploads/' + req.file.filename : '';
 
-        await pool.query(
+        await conn.query(
             'INSERT INTO user_packages (user_id, package_id, invested_amount, max_earning_limit, total_earned, txid, receipt_image, status) VALUES (?, ?, ?, ?, 0.00, ?, ?, "pending")',
             [req.user.id, pkg.id, amt, maxLimit, (txid || '').trim(), receiptPath]
         );
-        res.json({ message: 'Investment submitted! You can buy more packages anytime. Waiting for Admin approval.' });
+
+        const [uRows] = await conn.query('SELECT email FROM users WHERE id = ?', [req.user.id]);
+        const chargedFee = await creditFirstPackageCompanyFee(conn, req.user.id, uRows[0]?.email);
+
+        res.json({
+            message: chargedFee > 0
+                ? `Investment submitted! First-package company fee ($${chargedFee.toFixed(2)}) recorded once. Future packages have no company fee.`
+                : 'Investment submitted! You can buy more packages anytime. Waiting for Admin approval.'
+        });
     } catch (err) {
         console.error('Invest Error:', err);
         res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
     }
 });
 
@@ -619,7 +648,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
             ORDER BY w.created_at DESC LIMIT 150
         `);
         const [users] = await pool.query(`
-            SELECT u.id, u.full_name, u.email, u.role, u.is_verified, u.referral_code,
+            SELECT u.id, u.full_name, u.email, u.role, u.is_verified, u.first_pkg_fee_charged, u.referral_code,
             COALESCE(u.main_wallet, 0) as main_wallet,
             COALESCE(u.total_earned, 0) as total_earned,
             COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) as total_deposit,
@@ -679,16 +708,29 @@ app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr
     }
 });
 
-// 9. Admin Approve / Reject Deposit
+// 9. Admin Approve / Reject Deposit (Also ensures first-package fee is credited if not already)
 app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
+    const conn = await pool.getConnection();
     try {
         const { action } = req.body;
         const status = action === 'approve' ? 'active' : 'rejected';
-        await pool.query('UPDATE user_packages SET status = ? WHERE id = ?', [status, req.params.id]);
+
+        const [rows] = await conn.query('SELECT * FROM user_packages WHERE id = ?', [req.params.id]);
+        if (!rows.length) return res.status(404).json({ error: 'Deposit not found' });
+
+        await conn.query('UPDATE user_packages SET status = ? WHERE id = ?', [status, req.params.id]);
+
+        if (status === 'active') {
+            const [uRows] = await conn.query('SELECT email FROM users WHERE id = ?', [rows[0].user_id]);
+            await creditFirstPackageCompanyFee(conn, rows[0].user_id, uRows[0]?.email);
+        }
+
         res.json({ message: `Deposit marked as ${status}` });
     } catch (err) {
         console.error('Deposit Action Error:', err);
         res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
     }
 });
 
