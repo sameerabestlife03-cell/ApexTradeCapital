@@ -100,7 +100,7 @@
       <!-- Main Content Area -->
       <main class="flex-1 space-y-6 min-w-0">
 
-        <!-- Top Stats (Always visible) -->
+        <!-- Top Stats -->
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
             <div class="text-[11px] uppercase tracking-wider text-slate-400">Main Wallet Balance</div>
@@ -280,7 +280,29 @@
   </div>
 
   <!-- Admin Panel -->
-  <div id="admin-dashboard" class="hidden max-w-6xl mx-auto p-6 space-y-8">
+  <div id="admin-dashboard" class="hidden max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+
+    <!-- Admin Summary Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400">Total Users</div>
+        <div id="adm-stat-users" class="text-2xl font-extrabold text-sky-400 mt-1">0</div>
+      </div>
+      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400">Total Active/Exp Deposits</div>
+        <div id="adm-stat-deposits" class="text-2xl font-extrabold text-amber-400 mt-1">$0.00</div>
+      </div>
+      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400">Pending Withdrawals</div>
+        <div id="adm-stat-pending-w" class="text-2xl font-extrabold text-purple-300 mt-1">$0.00</div>
+      </div>
+      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400">Total Paid Out</div>
+        <div id="adm-stat-paid" class="text-2xl font-extrabold text-emerald-400 mt-1">$0.00</div>
+      </div>
+    </div>
+
+    <!-- Settings & ROI Trigger -->
     <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h2 class="text-lg font-bold text-slate-100">Daily Profit, IB Commission & Admin Binance QR</h2>
@@ -309,6 +331,7 @@
       </form>
     </div>
 
+    <!-- Pending Deposits & Pending Withdrawals -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
         <h2 class="text-lg font-bold text-sky-400 mb-3">Pending Deposits</h2>
@@ -320,8 +343,60 @@
       </div>
     </div>
 
+    <!-- Full Withdrawal History (Pending, Paid, Rejected) -->
     <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 overflow-x-auto shadow-lg">
-      <h2 class="text-lg font-bold text-amber-400 mb-4">All Users (Deposits, Paid & Password Reset)</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-lg font-bold text-emerald-400">Withdrawal History (All Withdrawals)</h2>
+          <p class="text-xs text-slate-400">View every pending, paid, and rejected withdrawal request.</p>
+        </div>
+        <span id="adm-w-history-count" class="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-full font-semibold">0 Records</span>
+      </div>
+      <table class="w-full text-left text-sm">
+        <thead class="text-xs text-slate-400 border-b border-slate-800">
+          <tr>
+            <th class="pb-3">ID</th>
+            <th class="pb-3">User</th>
+            <th class="pb-3">Amount</th>
+            <th class="pb-3">Binance Address</th>
+            <th class="pb-3">Status</th>
+            <th class="pb-3">Date</th>
+          </tr>
+        </thead>
+        <tbody id="adm-withdrawals-history" class="divide-y divide-slate-800"></tbody>
+      </table>
+    </div>
+
+    <!-- Full Deposit History (Pending, Active, Expired, Rejected) -->
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 overflow-x-auto shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-lg font-bold text-sky-400">Deposit & Package History</h2>
+          <p class="text-xs text-slate-400">All user deposits, TXIDs, earnings progress, and status.</p>
+        </div>
+        <span id="adm-d-history-count" class="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-full font-semibold">0 Records</span>
+      </div>
+      <table class="w-full text-left text-sm">
+        <thead class="text-xs text-slate-400 border-b border-slate-800">
+          <tr>
+            <th class="pb-3">User</th>
+            <th class="pb-3">Package</th>
+            <th class="pb-3">Invested</th>
+            <th class="pb-3">Earned / Limit</th>
+            <th class="pb-3">TXID / Receipt</th>
+            <th class="pb-3">Status</th>
+          </tr>
+        </thead>
+        <tbody id="adm-deposits-history" class="divide-y divide-slate-800"></tbody>
+      </table>
+    </div>
+
+    <!-- All Users -->
+    <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 overflow-x-auto shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 class="text-lg font-bold text-amber-400">All Users (Deposits, Paid & Password Reset)</h2>
+        <input type="text" id="adm-user-search" oninput="filterAdminUsers()" placeholder="Search name or email..." class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white w-full sm:w-64" />
+      </div>
       <table class="w-full text-left text-sm">
         <thead class="text-xs text-slate-400 border-b border-slate-800">
           <tr>
@@ -342,6 +417,7 @@
   <script>
     const API = '';
     let token = localStorage.getItem('token');
+    let cachedAdminUsers = [];
 
     function switchUserMenu(section) {
       document.querySelectorAll('.user-section').forEach(el => el.classList.add('hidden'));
@@ -573,7 +649,6 @@
       document.getElementById('ib-code-note').textContent = u.referral_code || '-';
       document.getElementById('u-binance-addr').value = u.binance_address || '';
 
-      // Profile details
       const initial = (u.full_name || 'U').trim().charAt(0).toUpperCase() || 'U';
       document.getElementById('prof-avatar').textContent = initial;
       document.getElementById('prof-name').textContent = u.full_name || 'User';
@@ -598,7 +673,6 @@
         profQr.classList.add('hidden');
       }
 
-      // Admin QR & Address
       document.getElementById('admin-wallet-display').textContent = data.settings?.admin_binance_address || '-';
       const img = document.getElementById('admin-qr-display');
       if (data.settings?.admin_binance_qr) {
@@ -608,7 +682,6 @@
         img.classList.add('hidden');
       }
 
-      // Packages dropdown
       const sel = document.getElementById('pkg-select');
       const pkgs = Array.isArray(data.packages) ? data.packages : [];
       sel.innerHTML = pkgs.map(p => {
@@ -618,7 +691,6 @@
         return `<option value="${p.id}">${p.name} - $${amt.toFixed(2)} (${mult}X Max: $${maxAmt.toFixed(2)})</option>`;
       }).join('');
 
-      // Populate sections
       const pkgHtml = buildPackageCardsHtml(myPkgs);
       document.getElementById('overview-packages-list').innerHTML = pkgHtml;
       document.getElementById('my-packages-list').innerHTML = pkgHtml;
@@ -628,9 +700,8 @@
       document.getElementById('my-ibs-list').innerHTML = ibHtml;
       document.getElementById('ib-count-badge').textContent = `${ibs.length} ${ibs.length === 1 ? 'IB' : 'IBs'}`;
 
-      const txHtml = buildTxCardsHtml(txs);
       document.getElementById('overview-tx-list').innerHTML = buildTxCardsHtml(txs.slice(0, 6));
-      document.getElementById('my-tx-list').innerHTML = txHtml;
+      document.getElementById('my-tx-list').innerHTML = buildTxCardsHtml(txs);
     }
 
     async function handleInvest(e) {
@@ -680,40 +751,19 @@
       initApp();
     }
 
-    async function loadAdminData() {
-      const res = await fetch('/api/admin/data', { headers: { Authorization: 'Bearer ' + token } });
-      const data = await res.json();
+    function statusBadgeHtml(st) {
+      const s = String(st || '').toLowerCase();
+      if (s === 'paid' || s === 'active') {
+        return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase">${s}</span>`;
+      }
+      if (s === 'rejected' || s === 'expired') {
+        return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 uppercase">${s}</span>`;
+      }
+      return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 uppercase">${s || 'pending'}</span>`;
+    }
 
-      document.getElementById('adm-roi').value = data.settings.daily_roi_percent;
-      document.getElementById('adm-ib').value = data.settings.ib_commission_percent;
-      document.getElementById('adm-wallet').value = data.settings.admin_binance_address;
-
-      document.getElementById('adm-deposits').innerHTML = data.pendingDeposits.length
-        ? data.pendingDeposits.map(d => `
-          <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center">
-            <div>
-              <div class="font-bold">${d.full_name} (${d.email})</div>
-              <div class="text-xs text-slate-400">${d.package_name} - $${d.invested_amount} | TXID: ${d.txid}</div>
-            </div>
-            <div class="flex gap-2">
-              <button type="button" onclick="handleDeposit(${d.id}, 'approve')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Approve</button>
-              <button type="button" onclick="handleDeposit(${d.id}, 'reject')" class="bg-red-600 text-white font-bold px-3 py-1 rounded text-xs">Reject</button>
-            </div>
-          </div>`).join('')
-        : '<div class="text-slate-500">No pending deposits</div>';
-
-      document.getElementById('adm-withdrawals').innerHTML = data.pendingWithdrawals.length
-        ? data.pendingWithdrawals.map(w => `
-          <div class="bg-slate-800 p-3 rounded-xl flex justify-between items-center">
-            <div>
-              <div class="font-bold">${w.full_name} - $${w.amount}</div>
-              <div class="text-xs text-slate-400 font-mono">${w.binance_address}</div>
-            </div>
-            <button type="button" onclick="markPaid(${w.id})" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded text-xs">Mark Paid</button>
-          </div>`).join('')
-        : '<div class="text-slate-500">No pending withdrawals</div>';
-
-      document.getElementById('adm-users-table').innerHTML = data.users.map(u => `
+    function renderAdminUsersTable(users) {
+      document.getElementById('adm-users-table').innerHTML = users.map(u => `
         <tr>
           <td class="py-3">
             <div class="font-bold">${u.full_name}</div>
@@ -724,63 +774,22 @@
           <td class="py-3 text-emerald-400 font-bold">$${parseFloat(u.total_earned).toFixed(2)}</td>
           <td class="py-3 text-amber-400 font-bold">$${parseFloat(u.total_paid).toFixed(2)}</td>
           <td class="py-3">$${parseFloat(u.main_wallet).toFixed(2)}</td>
-          <td class="py-3 flex gap-2">
+          <td class="py-3 flex flex-wrap gap-2">
             ${u.is_verified ? '<span class="bg-emerald-600/20 text-emerald-400 px-2 py-1 rounded text-xs">Verified</span>' : `<button type="button" onclick="verifyUser(${u.id})" class="bg-amber-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Verify</button>`}
             <button type="button" onclick="resetUserPw(${u.id}, '${u.email}')" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-1 rounded text-xs">Reset PW</button>
           </td>
         </tr>`).join('');
     }
 
-    async function runAdminRoi() {
-      const res = await fetch('/api/admin/run-roi', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
-      const data = await res.json();
-      alert(data.message || data.error);
-      loadAdminData();
+    function filterAdminUsers() {
+      const q = (document.getElementById('adm-user-search')?.value || '').trim().toLowerCase();
+      if (!q) return renderAdminUsersTable(cachedAdminUsers);
+      const filtered = cachedAdminUsers.filter(u =>
+        String(u.full_name || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q)
+      );
+      renderAdminUsersTable(filtered);
     }
 
-    async function saveAdminSettings(e) {
-      e.preventDefault();
-      const fd = new FormData();
-      fd.append('daily_roi_percent', document.getElementById('adm-roi').value);
-      fd.append('ib_commission_percent', document.getElementById('adm-ib').value);
-      fd.append('admin_binance_address', document.getElementById('adm-wallet').value);
-      const file = document.getElementById('adm-qr').files[0];
-      if (file) fd.append('admin_binance_qr', file);
-
-      await fetch('/api/admin/settings', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
-      alert('Settings saved!');
-    }
-
-    async function handleDeposit(id, action) {
-      await fetch(`/api/admin/deposit/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action }) });
-      loadAdminData();
-    }
-
-    async function markPaid(id) {
-      await fetch(`/api/admin/withdraw/${id}`, { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
-      loadAdminData();
-    }
-
-    async function verifyUser(id) {
-      await fetch(`/api/admin/verify-user/${id}`, { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
-      loadAdminData();
-    }
-
-    async function resetUserPw(id, email) {
-      const newPw = prompt(`Enter NEW Login Password for ${email} (leave blank to skip):`);
-      const newWp = prompt(`Enter NEW Withdrawal Password for ${email} (leave blank to skip):`);
-      if (!newPw && !newWp) return;
-
-      const res = await fetch(`/api/admin/reset-password/${id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ new_password: newPw, new_withdrawal_password: newWp })
-      });
-      const data = await res.json();
-      alert(data.message || data.error);
-    }
-
-    initApp();
-  </script>
-</body>
-</html>
+    async function loadAdminData() {
+      const res = await fetch('/api/admin/data
