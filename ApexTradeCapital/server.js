@@ -81,12 +81,24 @@ async function initDB() {
             id INT PRIMARY KEY DEFAULT 1,
             daily_roi_percent DECIMAL(5,2) DEFAULT 0.50,
             ib_commission_percent DECIMAL(5,2) DEFAULT 0.50,
+            withdrawal_fee_percent DECIMAL(5,2) DEFAULT 2.00,
+            register_free_bonus DECIMAL(15,2) DEFAULT 5.00,
             min_withdrawal DECIMAL(15,2) DEFAULT 10.00,
             admin_binance_address VARCHAR(255) DEFAULT '0xc38f3218dfc9422c8bd1ea0d39a',
             admin_binance_qr VARCHAR(255) DEFAULT ''
         )`);
 
-        await conn.query(`INSERT IGNORE INTO settings (id, daily_roi_percent, ib_commission_percent, min_withdrawal) VALUES (1, 0.50, 0.50, 10.00)`);
+        const settingsAlter = [
+            `ALTER TABLE settings ADD COLUMN withdrawal_fee_percent DECIMAL(5,2) DEFAULT 2.00`,
+            `ALTER TABLE settings ADD COLUMN register_free_bonus DECIMAL(15,2) DEFAULT 5.00`
+        ];
+        for (const q of settingsAlter) {
+            try {
+                await conn.query(q);
+            } catch (e) { /* exists */ }
+        }
+
+        await conn.query(`INSERT IGNORE INTO settings (id, daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, min_withdrawal) VALUES (1, 0.50, 0.50, 2.00, 5.00, 10.00)`);
 
         await conn.query(`CREATE TABLE IF NOT EXISTS packages (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -129,11 +141,23 @@ async function initDB() {
             id INT AUTO_INCREMENT PRIMARY KEY,
             user_id INT NOT NULL,
             amount DECIMAL(15,2) NOT NULL,
+            fee_amount DECIMAL(15,2) DEFAULT 0.00,
+            net_amount DECIMAL(15,2) DEFAULT 0.00,
             binance_address VARCHAR(255),
             binance_qr VARCHAR(255),
             status ENUM('pending', 'paid', 'rejected') DEFAULT 'pending',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )`);
+
+        const wAlter = [
+            `ALTER TABLE withdrawals ADD COLUMN fee_amount DECIMAL(15,2) DEFAULT 0.00`,
+            `ALTER TABLE withdrawals ADD COLUMN net_amount DECIMAL(15,2) DEFAULT 0.00`
+        ];
+        for (const q of wAlter) {
+            try {
+                await conn.query(q);
+            } catch (e) { /* exists */ }
+        }
 
         await conn.query(`CREATE TABLE IF NOT EXISTS transactions (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -241,7 +265,7 @@ async function runDailyRoiCycle() {
     }
 }
 
-// 1. Register
+// 1. Register (Includes Register Free / Welcome Bonus)
 app.post('/api/register', async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -261,6 +285,9 @@ app.post('/api/register', async (req, res) => {
             if (refUsers.length > 0) referredBy = refUsers[0].id;
         }
 
+        const [settingsRows] = await conn.query('SELECT * FROM settings WHERE id = 1');
+        const freeBonus = parseFloat(settingsRows[0]?.register_free_bonus) || 0;
+
         const hashedPassword = await bcrypt.hash(String(password), 10);
         const hashedWithdrawPw = await bcrypt.hash(String(withdrawal_password), 10);
         const myRefCode = 'ATC' + Math.floor(100000 + Math.random() * 900000);
@@ -275,11 +302,23 @@ app.post('/api/register', async (req, res) => {
         if (cols.includes('is_verified')) { insertCols.push('is_verified'); insertVals.push(1); }
         if (cols.includes('referral_code')) { insertCols.push('referral_code'); insertVals.push(myRefCode); }
         if (cols.includes('referred_by')) { insertCols.push('referred_by'); insertVals.push(referredBy); }
+        if (cols.includes('main_wallet')) { insertCols.push('main_wallet'); insertVals.push(freeBonus); }
 
         const placeholders = insertCols.map(() => '?').join(', ');
-        await conn.query(`INSERT INTO users (${insertCols.join(', ')}) VALUES (${placeholders})`, insertVals);
+        const [insResult] = await conn.query(`INSERT INTO users (${insertCols.join(', ')}) VALUES (${placeholders})`, insertVals);
 
-        res.json({ message: 'Registration successful! You can login immediately.' });
+        if (freeBonus > 0 && insResult?.insertId) {
+            await conn.query(
+                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "welcome_bonus", ?, "Registration Free Bonus")',
+                [insResult.insertId, freeBonus]
+            );
+        }
+
+        res.json({
+            message: freeBonus > 0
+                ? `Registration successful! $${freeBonus.toFixed(2)} free bonus added to your wallet.`
+                : 'Registration successful! You can login immediately.'
+        });
     } catch (err) {
         console.error('Register Error:', err);
         res.status(500).json({ error: err.message });
@@ -485,7 +524,7 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
     }
 });
 
-// 6. Request Withdrawal
+// 6. Request Withdrawal (Calculates Withdrawal Fee & Net Payout)
 app.post('/api/withdraw', auth, async (req, res) => {
     try {
         const { amount, withdrawal_password } = req.body;
@@ -496,6 +535,7 @@ app.post('/api/withdraw', auth, async (req, res) => {
 
         const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
         const minWith = parseFloat(settingsRows[0]?.min_withdrawal || 10);
+        const feePct = parseFloat(settingsRows[0]?.withdrawal_fee_percent) || 0;
 
         if (!reqAmount || reqAmount < minWith) {
             return res.status(400).json({ error: `Minimum withdrawal is $${minWith}` });
@@ -518,24 +558,29 @@ app.post('/api/withdraw', auth, async (req, res) => {
             return res.status(400).json({ error: 'Incorrect Withdrawal Password' });
         }
 
+        const feeAmount = Number(((reqAmount * feePct) / 100).toFixed(2));
+        const netAmount = Number(Math.max(0, reqAmount - feeAmount).toFixed(2));
+
         await pool.query('UPDATE users SET main_wallet = COALESCE(main_wallet, 0) - ? WHERE id = ?', [reqAmount, user.id]);
         await pool.query(
-            'INSERT INTO withdrawals (user_id, amount, binance_address, binance_qr, status) VALUES (?, ?, ?, ?, "pending")',
-            [user.id, reqAmount, user.binance_address, user.binance_qr || '']
+            'INSERT INTO withdrawals (user_id, amount, fee_amount, net_amount, binance_address, binance_qr, status) VALUES (?, ?, ?, ?, ?, ?, "pending")',
+            [user.id, reqAmount, feeAmount, netAmount, user.binance_address, user.binance_qr || '']
         );
         await pool.query(
-            'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "withdrawal", ?, "Withdrawal requested")',
-            [user.id, -reqAmount]
+            'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "withdrawal", ?, ?)',
+            [user.id, -reqAmount, `Withdrawal requested (Fee: $${feeAmount.toFixed(2)}, Net: $${netAmount.toFixed(2)})`]
         );
 
-        res.json({ message: 'Withdrawal request submitted successfully!' });
+        res.json({
+            message: `Withdrawal submitted! Fee: $${feeAmount.toFixed(2)} (${feePct}%) | Net Payout: $${netAmount.toFixed(2)}`
+        });
     } catch (err) {
         console.error('Withdraw Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
 
-// 7. Admin Panel Data (Includes Full Withdrawal History & Deposit History)
+// 7. Admin Panel Data
 app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
     try {
         await pool.query(`
@@ -576,7 +621,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
             COALESCE(u.main_wallet, 0) as main_wallet,
             COALESCE(u.total_earned, 0) as total_earned,
             COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) as total_deposit,
-            COALESCE((SELECT SUM(amount) FROM withdrawals WHERE user_id = u.id AND status = 'paid'), 0) as total_paid
+            COALESCE((SELECT SUM(COALESCE(NULLIF(net_amount, 0), amount)) FROM withdrawals WHERE user_id = u.id AND status = 'paid'), 0) as total_paid
             FROM users u ORDER BY u.id DESC
         `);
 
@@ -594,12 +639,31 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 8. Admin Update Settings
+// 8. Admin Update Settings (Includes Withdrawal Fee % & Register Free Bonus)
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
     try {
-        const { daily_roi_percent, ib_commission_percent, admin_binance_address } = req.body;
-        let query = 'UPDATE settings SET daily_roi_percent = ?, ib_commission_percent = ?, admin_binance_address = ?';
-        const params = [daily_roi_percent, ib_commission_percent, admin_binance_address];
+        const {
+            daily_roi_percent,
+            ib_commission_percent,
+            withdrawal_fee_percent,
+            register_free_bonus,
+            admin_binance_address
+        } = req.body;
+
+        let query = `UPDATE settings SET
+            daily_roi_percent = ?,
+            ib_commission_percent = ?,
+            withdrawal_fee_percent = ?,
+            register_free_bonus = ?,
+            admin_binance_address = ?`;
+        const params = [
+            parseFloat(daily_roi_percent) || 0,
+            parseFloat(ib_commission_percent) || 0,
+            parseFloat(withdrawal_fee_percent) || 0,
+            parseFloat(register_free_bonus) || 0,
+            admin_binance_address || ''
+        ];
+
         if (req.file) {
             query += ', admin_binance_qr = ?';
             params.push('/uploads/' + req.file.filename);
@@ -626,7 +690,7 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 10. Admin Mark Withdrawal Paid / Reject (Refunds wallet if rejected)
+// 10. Admin Mark Withdrawal Paid / Reject
 app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
