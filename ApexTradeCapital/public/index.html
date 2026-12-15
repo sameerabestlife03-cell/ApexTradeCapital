@@ -90,7 +90,7 @@
         <div class="bg-slate-800 p-3 rounded text-xs space-y-1">
           <div class="text-slate-400">Admin Binance USDT Address:</div>
           <div id="admin-wallet-display" class="font-mono text-amber-300 break-all">-</div>
-          <img id="admin-qr-display" class="w-32 h-32 object-contain mt-2 hidden rounded border border-slate-700" />
+          <img id="admin-qr-display" onerror="this.classList.add('hidden')" class="w-32 h-32 object-contain mt-2 hidden rounded border border-slate-700" />
         </div>
         <form onsubmit="handleInvest(event)" class="space-y-3">
           <div>
@@ -346,27 +346,35 @@
     }
 
     function renderUserDashboard(data) {
-      document.getElementById('u-wallet').textContent = '$' + parseFloat(data.user.main_wallet).toFixed(2);
-      document.getElementById('u-earned').textContent = '$' + parseFloat(data.user.total_earned).toFixed(2);
+      document.getElementById('u-wallet').textContent = '$' + (parseFloat(data.user.main_wallet) || 0).toFixed(2);
+      document.getElementById('u-earned').textContent = '$' + (parseFloat(data.user.total_earned) || 0).toFixed(2);
       document.getElementById('u-ref').textContent = data.user.referral_code || '-';
       document.getElementById('u-binance-addr').value = data.user.binance_address || '';
 
       document.getElementById('admin-wallet-display').textContent = data.settings.admin_binance_address || '-';
+      const img = document.getElementById('admin-qr-display');
       if (data.settings.admin_binance_qr) {
-        const img = document.getElementById('admin-qr-display');
         img.src = data.settings.admin_binance_qr;
         img.classList.remove('hidden');
+      } else {
+        img.classList.add('hidden');
       }
 
       const sel = document.getElementById('pkg-select');
-      sel.innerHTML = data.packages.map(p => `<option value="${p.id}">${p.name} - $${p.amount} (2X Max: $${p.amount * p.max_multiplier})</option>`).join('');
+      const pkgs = Array.isArray(data.packages) ? data.packages : [];
+      sel.innerHTML = pkgs.map(p => {
+        const amt = parseFloat(p.amount) || 0;
+        const mult = parseFloat(p.max_multiplier) || 2;
+        const maxAmt = amt * mult;
+        return `<option value="${p.id}">${p.name} - $${amt.toFixed(2)} (${mult}X Max: $${maxAmt.toFixed(2)})</option>`;
+      }).join('');
 
       document.getElementById('my-packages-list').innerHTML = data.myPackages.length
-        ? data.myPackages.map(p => `<div class="bg-slate-800 p-3 rounded flex justify-between"><span>${p.package_name} ($${p.invested_amount})</span><span class="uppercase text-xs font-bold text-amber-400">${p.status}</span></div>`).join('')
+        ? data.myPackages.map(p => `<div class="bg-slate-800 p-3 rounded flex justify-between"><span>${p.package_name} ($${parseFloat(p.invested_amount || 0).toFixed(2)})</span><span class="uppercase text-xs font-bold text-amber-400">${p.status}</span></div>`).join('')
         : '<div class="text-slate-500">No packages yet</div>';
 
       document.getElementById('my-tx-list').innerHTML = data.transactions.length
-        ? data.transactions.map(t => `<div class="bg-slate-800 p-2.5 rounded flex justify-between"><span>${t.description}</span><span class="font-mono ${t.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}">$${parseFloat(t.amount).toFixed(2)}</span></div>`).join('')
+        ? data.transactions.map(t => `<div class="bg-slate-800 p-2.5 rounded flex justify-between"><span>${t.description}</span><span class="font-mono ${t.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}">$${parseFloat(t.amount || 0).toFixed(2)}</span></div>`).join('')
         : '<div class="text-slate-500">No transactions yet</div>';
     }
 
