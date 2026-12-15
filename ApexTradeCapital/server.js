@@ -58,6 +58,7 @@ async function initDB() {
             referral_code VARCHAR(20) UNIQUE,
             referred_by INT DEFAULT NULL,
             main_wallet DECIMAL(15,2) DEFAULT 0.00,
+            bonus_wallet DECIMAL(15,2) DEFAULT 0.00,
             total_earned DECIMAL(15,2) DEFAULT 0.00,
             binance_address VARCHAR(255),
             binance_qr VARCHAR(255),
@@ -69,6 +70,7 @@ async function initDB() {
             `ALTER TABLE users ADD COLUMN referral_code VARCHAR(20) UNIQUE`,
             `ALTER TABLE users ADD COLUMN referred_by INT DEFAULT NULL`,
             `ALTER TABLE users ADD COLUMN main_wallet DECIMAL(15,2) DEFAULT 0.00`,
+            `ALTER TABLE users ADD COLUMN bonus_wallet DECIMAL(15,2) DEFAULT 0.00`,
             `ALTER TABLE users ADD COLUMN total_earned DECIMAL(15,2) DEFAULT 0.00`,
             `ALTER TABLE users ADD COLUMN binance_address VARCHAR(255)`,
             `ALTER TABLE users ADD COLUMN binance_qr VARCHAR(255)`,
@@ -187,6 +189,42 @@ function auth(req, res, next) {
 function adminOnly(req, res, next) {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
     next();
+}
+
+// Allocate bonus/earnings into user's active packages so 2X earning cap is respected
+async function applyBonusTo2XCap(conn, userId, bonusAmount) {
+    const amt = parseFloat(bonusAmount) || 0;
+    if (amt <= 0) return;
+
+    let remainingBonus = amt;
+    const [activePkgs] = await conn.query(
+        'SELECT * FROM user_packages WHERE user_id = ? AND status = "active" ORDER BY id ASC',
+        [userId]
+    );
+
+    for (const pkg of activePkgs) {
+        if (remainingBonus <= 0) break;
+        const invested = parseFloat(pkg.invested_amount) || 0;
+        const currentEarned = parseFloat(pkg.total_earned) || 0;
+        const maxLimit = parseFloat(pkg.max_earning_limit) > 0
+            ? parseFloat(pkg.max_earning_limit)
+            : invested * 2;
+
+        const room = Math.max(0, maxLimit - currentEarned);
+        if (room <= 0) {
+            await conn.query('UPDATE user_packages SET status = "expired" WHERE id = ?', [pkg.id]);
+            continue;
+        }
+
+        const addToPkg = Math.min(room, remainingBonus);
+        const newEarned = currentEarned + addToPkg;
+        remainingBonus -= addToPkg;
+
+        await conn.query(
+            'UPDATE user_packages SET total_earned = ?, status = ? WHERE id = ?',
+            [newEarned, newEarned >= maxLimit ? 'expired' : 'active', pkg.id]
+        );
+    }
 }
 
 async function runDailyRoiCycle() {
@@ -370,6 +408,7 @@ app.post('/api/login', async (req, res) => {
                 role: user.role,
                 referral_code: user.referral_code,
                 main_wallet: user.main_wallet ?? 0,
+                bonus_wallet: user.bonus_wallet ?? 0,
                 total_earned: user.total_earned ?? 0,
                 binance_address: user.binance_address || '',
                 binance_qr: user.binance_qr || '',
@@ -407,6 +446,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
             first_pkg_fee_charged: rawUser.first_pkg_fee_charged ?? 0,
             referral_code: rawUser.referral_code || '',
             main_wallet: rawUser.main_wallet ?? 0,
+            bonus_wallet: rawUser.bonus_wallet ?? 0,
             total_earned: rawUser.total_earned ?? 0,
             binance_address: rawUser.binance_address || '',
             binance_qr: rawUser.binance_qr || '',
@@ -614,6 +654,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
         `);
 
         const [settings] = await pool.query('SELECT * FROM settings WHERE id = 1');
+        const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
         const [pendingDeposits] = await pool.query(`
             SELECT up.*, u.full_name, u.email, p.name as package_name
             FROM user_packages up
@@ -643,6 +684,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
         const [users] = await pool.query(`
             SELECT u.id, u.full_name, u.email, u.role, u.is_verified, u.first_pkg_fee_charged, u.referral_code,
             COALESCE(u.main_wallet, 0) as main_wallet,
+            COALESCE(u.bonus_wallet, 0) as bonus_wallet,
             COALESCE(u.total_earned, 0) as total_earned,
             COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) as total_deposit,
             COALESCE((SELECT SUM(COALESCE(NULLIF(net_amount, 0), amount)) FROM withdrawals WHERE user_id = u.id AND status = 'paid'), 0) as total_paid
@@ -651,6 +693,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
 
         res.json({
             settings: settings[0] || {},
+            packages,
             pendingDeposits,
             allDeposits,
             pendingWithdrawals,
@@ -663,7 +706,89 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 8. Admin Update Settings
+// 8. Admin Wallet Balance Adjust (Bonus credits to bonus_wallet & counts toward 2X cap)
+app.post('/api/admin/wallet-adjust', auth, adminOnly, async (req, res) => {
+    const conn = await pool.getConnection();
+    try {
+        const { user_id, amount, mode, note } = req.body;
+        const val = parseFloat(amount);
+        if (!user_id || !val || val <= 0) {
+            return res.status(400).json({ error: 'Valid user and positive amount are required' });
+        }
+
+        const [uRows] = await conn.query('SELECT * FROM users WHERE id = ?', [user_id]);
+        if (!uRows.length) return res.status(404).json({ error: 'User not found' });
+
+        const u = uRows[0];
+        const reason = (note || '').trim();
+
+        if (mode === 'deduct') {
+            const currentMain = parseFloat(u.main_wallet) || 0;
+            if (val > currentMain) {
+                return res.status(400).json({ error: 'Deduct amount exceeds user main wallet balance' });
+            }
+            await conn.query(
+                'UPDATE users SET main_wallet = COALESCE(main_wallet, 0) - ? WHERE id = ?',
+                [val, user_id]
+            );
+            await conn.query(
+                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "admin_deduct", ?, ?)',
+                [user_id, -val, reason || 'Admin Wallet Deduction']
+            );
+            return res.json({ message: `Deducted $${val.toFixed(2)} from ${u.full_name}'s wallet.` });
+        }
+
+        // Credit Bonus -> goes to bonus_wallet, main_wallet, total_earned, and counts toward 2X earning cap
+        await conn.query(
+            'UPDATE users SET main_wallet = COALESCE(main_wallet, 0) + ?, bonus_wallet = COALESCE(bonus_wallet, 0) + ?, total_earned = COALESCE(total_earned, 0) + ? WHERE id = ?',
+            [val, val, val, user_id]
+        );
+        await applyBonusTo2XCap(conn, user_id, val);
+        await conn.query(
+            'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "bonus", ?, ?)',
+            [user_id, val, reason || 'Admin Bonus (Counts toward 2X Cap)']
+        );
+
+        res.json({ message: `Credited $${val.toFixed(2)} Bonus to ${u.full_name} (Bonus Wallet & 2X Cap updated)!` });
+    } catch (err) {
+        console.error('Wallet Adjust Error:', err);
+        res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
+    }
+});
+
+// 9. Admin Create or Delete Package
+app.post('/api/admin/packages', auth, adminOnly, async (req, res) => {
+    try {
+        const { name, amount, max_multiplier } = req.body;
+        const amt = parseFloat(amount);
+        const mult = parseFloat(max_multiplier) > 0 ? parseFloat(max_multiplier) : 2.0;
+        if (!name || !name.trim() || !amt || amt <= 0) {
+            return res.status(400).json({ error: 'Package name and valid amount are required' });
+        }
+        await pool.query(
+            'INSERT INTO packages (name, amount, max_multiplier) VALUES (?, ?, ?)',
+            [name.trim(), amt, mult]
+        );
+        res.json({ message: `Package "${name.trim()}" ($${amt.toFixed(2)}, ${mult}X) added!` });
+    } catch (err) {
+        console.error('Add Package Error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/admin/packages/:id', auth, adminOnly, async (req, res) => {
+    try {
+        await pool.query('DELETE FROM packages WHERE id = ?', [req.params.id]);
+        res.json({ message: 'Package deleted!' });
+    } catch (err) {
+        console.error('Delete Package Error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// 10. Admin Update Settings
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
     try {
         const {
@@ -701,7 +826,7 @@ app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr
     }
 });
 
-// 9. Admin Approve / Reject Deposit
+// 11. Admin Approve / Reject Deposit
 app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -727,7 +852,7 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 10. Admin Mark Withdrawal Paid / Reject
+// 12. Admin Mark Withdrawal Paid / Reject
 app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -755,7 +880,7 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 11. Admin Verify User
+// 13. Admin Verify User
 app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
     try {
         await pool.query('UPDATE users SET is_verified = 1 WHERE id = ?', [req.params.id]);
@@ -766,7 +891,7 @@ app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 12. Admin Reset User Password & Withdrawal Password
+// 14. Admin Reset User Password & Withdrawal Password
 app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -816,7 +941,7 @@ app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
     }
 });
 
-// 13. Admin Manual Trigger for Daily ROI & Expiry Check
+// 15. Admin Manual Trigger for Daily ROI & Expiry Check
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
     try {
         await runDailyRoiCycle();
@@ -837,5 +962,4 @@ cron.schedule('0 0 * * 1-5', async () => {
     }
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+const PORT = process.env.PORT ||
