@@ -132,7 +132,8 @@ function auth(req, res, next) {
     try {
         req.user = jwt.verify(token, JWT_SECRET);
         next();
-    } catch {
+    } catch (err) {
+        console.error('Auth error:', err.message);
         res.status(401).json({ error: 'Invalid token' });
     }
 }
@@ -172,6 +173,7 @@ app.post('/api/register', async (req, res) => {
 
         res.json({ message: 'Registration successful! You can login immediately.' });
     } catch (err) {
+        console.error('Register Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -214,6 +216,7 @@ app.post('/api/login', async (req, res) => {
             }
         });
     } catch (err) {
+        console.error('Login Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -221,19 +224,36 @@ app.post('/api/login', async (req, res) => {
 // 3. User Dashboard Data
 app.get('/api/dashboard', auth, async (req, res) => {
     try {
-        const [users] = await pool.query('SELECT id, full_name, email, role, referral_code, main_wallet, total_earned, binance_address, binance_qr, withdrawal_password FROM users WHERE id = ?', [req.user.id]);
+        const [users] = await pool.query(
+            'SELECT id, full_name, email, role, referral_code, main_wallet, total_earned, binance_address, binance_qr, withdrawal_password FROM users WHERE id = ?',
+            [req.user.id]
+        );
+        if (!users || users.length === 0) {
+            return res.status(404).json({ error: 'User not found' });
+        }
         const user = users[0];
         user.has_withdrawal_password = !!user.withdrawal_password;
         delete user.withdrawal_password;
 
         const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
-        const [myPackages] = await pool.query('SELECT up.*, p.name as package_name FROM user_packages up JOIN packages p ON up.package_id = p.id WHERE up.user_id = ? ORDER BY up.created_at DESC', [req.user.id]);
+        const [myPackages] = await pool.query(
+            'SELECT up.*, p.name as package_name FROM user_packages up JOIN packages p ON up.package_id = p.id WHERE up.user_id = ? ORDER BY up.created_at DESC',
+            [req.user.id]
+        );
         const [withdrawals] = await pool.query('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
         const [transactions] = await pool.query('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30', [req.user.id]);
         const [settings] = await pool.query('SELECT * FROM settings WHERE id = 1');
 
-        res.json({ user, packages, myPackages, withdrawals, transactions, settings: settings[0] });
+        res.json({
+            user,
+            packages,
+            myPackages,
+            withdrawals,
+            transactions,
+            settings: settings[0] || {}
+        });
     } catch (err) {
+        console.error('Dashboard 500 Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -260,6 +280,7 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
         await pool.query(query, params);
         res.json({ message: 'Wallet & security settings saved!' });
     } catch (err) {
+        console.error('Wallet Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -281,6 +302,7 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
         );
         res.json({ message: 'Investment submitted! Waiting for Admin approval.' });
     } catch (err) {
+        console.error('Invest Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -330,6 +352,7 @@ app.post('/api/withdraw', auth, async (req, res) => {
 
         res.json({ message: 'Withdrawal request submitted successfully!' });
     } catch (err) {
+        console.error('Withdraw Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -360,6 +383,7 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
 
         res.json({ settings: settings[0], pendingDeposits, pendingWithdrawals, users });
     } catch (err) {
+        console.error('Admin Data Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -378,6 +402,7 @@ app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr
         await pool.query(query, params);
         res.json({ message: 'Settings updated!' });
     } catch (err) {
+        console.error('Admin Settings Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -390,6 +415,7 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
         await pool.query('UPDATE user_packages SET status = ? WHERE id = ?', [status, req.params.id]);
         res.json({ message: `Deposit marked as ${status}` });
     } catch (err) {
+        console.error('Deposit Action Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -400,6 +426,7 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
         await pool.query('UPDATE withdrawals SET status = "paid" WHERE id = ?', [req.params.id]);
         res.json({ message: 'Withdrawal marked as Paid!' });
     } catch (err) {
+        console.error('Withdraw Paid Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -410,6 +437,7 @@ app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
         await pool.query('UPDATE users SET is_verified = 1 WHERE id = ?', [req.params.id]);
         res.json({ message: 'User verified!' });
     } catch (err) {
+        console.error('Verify User Error:', err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -428,50 +456,3 @@ app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
         }
         res.json({ message: 'Password updated successfully!' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Cron Job: Mon-Fri Daily ROI & IB Commission
-cron.schedule('0 0 * * 1-5', async () => {
-    console.log('Running Daily ROI & IB Commission Cron Job...');
-    try {
-        const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
-        const roiPct = parseFloat(settingsRows[0].daily_roi_percent) / 100;
-        const ibPct = parseFloat(settingsRows[0].ib_commission_percent) / 100;
-
-        const [activePkgs] = await pool.query('SELECT * FROM user_packages WHERE status = "active"');
-
-        for (const pkg of activePkgs) {
-            let profit = parseFloat(pkg.invested_amount) * roiPct;
-            const remaining = parseFloat(pkg.max_earning_limit) - parseFloat(pkg.total_earned);
-            if (remaining <= 0) {
-                await pool.query('UPDATE user_packages SET status = "expired" WHERE id = ?', [pkg.id]);
-                continue;
-            }
-            if (profit >= remaining) {
-                profit = remaining;
-                await pool.query('UPDATE user_packages SET status = "expired" WHERE id = ?', [pkg.id]);
-            }
-
-            await pool.query('UPDATE user_packages SET total_earned = total_earned + ? WHERE id = ?', [profit, pkg.id]);
-            await pool.query('UPDATE users SET main_wallet = main_wallet + ?, total_earned = total_earned + ? WHERE id = ?', [profit, profit, pkg.user_id]);
-            await pool.query('INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "trading_profit", ?, "Daily ROI Profit")', [pkg.user_id, profit]);
-
-            const [uRows] = await pool.query('SELECT referred_by FROM users WHERE id = ?', [pkg.user_id]);
-            if (uRows.length > 0 && uRows[0].referred_by) {
-                const sponsorId = uRows[0].referred_by;
-                const ibComm = profit * ibPct;
-                if (ibComm > 0) {
-                    await pool.query('UPDATE users SET main_wallet = main_wallet + ?, total_earned = total_earned + ? WHERE id = ?', [ibComm, ibComm, sponsorId]);
-                    await pool.query('INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "ib_commission", ?, "IB Referral Commission")', [sponsorId, ibComm]);
-                }
-            }
-        }
-    } catch (err) {
-        console.error('Cron Error:', err);
-    }
-});
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
