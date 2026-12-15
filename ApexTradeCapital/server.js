@@ -76,9 +76,7 @@ async function initDB() {
             `ALTER TABLE users ADD COLUMN first_pkg_fee_charged TINYINT(1) DEFAULT 0`
         ];
         for (const q of alterQueries) {
-            try {
-                await conn.query(q);
-            } catch (e) { /* column already exists */ }
+            try { await conn.query(q); } catch (e) { /* already exists */ }
         }
 
         await conn.query(`CREATE TABLE IF NOT EXISTS settings (
@@ -97,9 +95,7 @@ async function initDB() {
             `ALTER TABLE settings ADD COLUMN register_free_bonus DECIMAL(15,2) DEFAULT 25.00`
         ];
         for (const q of settingsAlter) {
-            try {
-                await conn.query(q);
-            } catch (e) { /* exists */ }
+            try { await conn.query(q); } catch (e) { /* exists */ }
         }
 
         await conn.query(`INSERT IGNORE INTO settings (id, daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, min_withdrawal) VALUES (1, 0.50, 0.50, 2.00, 25.00, 10.00)`);
@@ -158,9 +154,7 @@ async function initDB() {
             `ALTER TABLE withdrawals ADD COLUMN net_amount DECIMAL(15,2) DEFAULT 0.00`
         ];
         for (const q of wAlter) {
-            try {
-                await conn.query(q);
-            } catch (e) { /* exists */ }
+            try { await conn.query(q); } catch (e) { /* exists */ }
         }
 
         await conn.query(`CREATE TABLE IF NOT EXISTS transactions (
@@ -186,7 +180,6 @@ function auth(req, res, next) {
         req.user = jwt.verify(token, JWT_SECRET);
         next();
     } catch (err) {
-        console.error('Auth error:', err.message);
         res.status(401).json({ error: 'Session expired. Please login again.' });
     }
 }
@@ -298,7 +291,7 @@ async function creditFirstPackageCompanyFee(conn, buyerUserId, buyerEmail) {
     return feeAmt;
 }
 
-// 1. Register (No free wallet credit on registration; fee applies on first package purchase)
+// 1. Register
 app.post('/api/register', async (req, res) => {
     const conn = await pool.getConnection();
     try {
@@ -307,14 +300,14 @@ app.post('/api/register', async (req, res) => {
             return res.status(400).json({ error: 'All fields including Withdrawal Password are required' });
         }
         const cleanEmail = email.trim().toLowerCase();
-        const [existing] = await conn.query('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+        const [existing] = await conn.query('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
         if (existing.length > 0) {
             return res.status(400).json({ error: 'Email already registered. Please login or ask Admin to reset password.' });
         }
 
         let referredBy = null;
         if (referral_code && referral_code.trim()) {
-            const [refUsers] = await conn.query('SELECT id FROM users WHERE UPPER(referral_code) = UPPER(?)', [referral_code.trim()]);
+            const [refUsers] = await conn.query('SELECT id FROM users WHERE UPPER(TRIM(referral_code)) = UPPER(?)', [referral_code.trim()]);
             if (refUsers.length > 0) referredBy = refUsers[0].id;
         }
 
@@ -355,7 +348,7 @@ app.post('/api/login', async (req, res) => {
             return res.status(400).json({ error: 'Email and password are required' });
         }
 
-        const [users] = await pool.query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+        const [users] = await pool.query('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
         if (users.length === 0) return res.status(400).json({ error: 'Email not found' });
 
         const user = users[0];
@@ -367,7 +360,7 @@ app.post('/api/login', async (req, res) => {
         const valid = await bcrypt.compare(String(password), String(storedHash));
         if (!valid) return res.status(400).json({ error: 'Invalid password' });
 
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
         res.json({
             token,
             user: {
@@ -708,7 +701,7 @@ app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr
     }
 });
 
-// 9. Admin Approve / Reject Deposit (Also ensures first-package fee is credited if not already)
+// 9. Admin Approve / Reject Deposit
 app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
     const conn = await pool.getConnection();
     try {
