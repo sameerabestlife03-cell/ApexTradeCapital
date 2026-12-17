@@ -6,22 +6,22 @@
   <title>ApexTradeCapital</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans selection:bg-amber-500/30 selection:text-amber-200">
 
   <!-- Navbar -->
-  <nav class="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-6 py-4 flex justify-between items-center sticky top-0 z-30">
+  <nav class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800/90 px-6 py-4 flex justify-between items-center sticky top-0 z-30">
     <div class="flex items-center gap-3">
-      <div class="text-xl font-extrabold tracking-wide text-amber-400">ApexTradeCapital</div>
+      <div class="text-xl font-extrabold tracking-wide bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 bg-clip-text text-transparent">ApexTradeCapital</div>
       <span class="hidden sm:inline-block text-[11px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full font-medium">Trading & IB Portal</span>
     </div>
     <div id="nav-user" class="hidden flex items-center gap-4">
       <span id="nav-name" class="text-sm font-medium text-slate-300 hidden sm:inline"></span>
-      <button type="button" onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3.5 py-1.5 rounded-lg text-xs font-bold transition">Logout</button>
+      <button type="button" onclick="logout()" class="bg-red-600/90 hover:bg-red-600 px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow">Logout</button>
     </div>
   </nav>
 
   <!-- Auth Section -->
-  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900 p-8 rounded-2xl border border-slate-800 shadow-2xl">
+  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900/95 p-8 rounded-2xl border border-slate-800 shadow-2xl">
     <div class="flex gap-4 mb-6 border-b border-slate-800 pb-3">
       <button type="button" id="tab-login" onclick="showTab('login')" class="font-bold text-amber-400 border-b-2 border-amber-400 pb-1">Login</button>
       <button type="button" id="tab-register" onclick="showTab('register')" class="font-bold text-slate-400 pb-1">Register</button>
@@ -33,13 +33,13 @@
     <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="login-email" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
+        <input type="email" id="login-email" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="login-password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
+        <input type="password" id="login-password" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
-      <button type="submit" id="login-btn" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Login</button>
+      <button type="submit" id="login-btn" class="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 font-extrabold py-2.5 rounded-xl transition shadow-lg">Login</button>
       <p class="text-xs text-slate-400 text-center mt-2">Forgot password? Contact Admin to reset your password.</p>
     </form>
 
@@ -47,25 +47,25 @@
     <form id="register-form" onsubmit="handleRegister(event)" class="space-y-4 hidden">
       <div>
         <label class="block text-xs text-slate-400 mb-1">Full Name</label>
-        <input type="text" id="reg-name" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
+        <input type="text" id="reg-name" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="reg-email" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
+        <input type="email" id="reg-email" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="reg-password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
+        <input type="password" id="reg-password" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
       <div>
         <label class="block text-xs text-amber-400 mb-1">Withdrawal Password (PIN / Password for Payouts)</label>
-        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800 border border-amber-500/50 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
+        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800/90 border border-amber-500/50 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
       </div>
       <div>
         <label class="block text-xs text-slate-400 mb-1">Referral / IB Code (Optional)</label>
-        <input type="text" id="reg-ref" placeholder="e.g. ATC123456" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
+        <input type="text" id="reg-ref" placeholder="e.g. ATC123456" class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
       </div>
-      <button type="submit" id="reg-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded-lg transition">Create Account</button>
+      <button type="submit" id="reg-btn" class="w-full bg-gradient-to-r from-emerald-400 to-emerald-500 hover:from-emerald-500 hover:to-emerald-600 text-slate-950 font-extrabold py-2.5 rounded-xl transition shadow-lg">Create Account</button>
     </form>
   </div>
 
@@ -73,7 +73,7 @@
   <div id="user-dashboard" class="hidden max-w-7xl mx-auto p-4 sm:p-6">
     <div class="flex flex-col lg:flex-row gap-6">
 
-      <!-- Side / Top Menu -->
+      <!-- Left Sidebar Menu -->
       <aside class="lg:w-64 shrink-0">
         <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-3 lg:sticky lg:top-24 flex lg:flex-col gap-1.5 overflow-x-auto shadow-xl">
           <button type="button" id="menu-overview" onclick="switchUserMenu('overview')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap bg-amber-500 text-slate-950 transition">
@@ -91,6 +91,9 @@
           <button type="button" id="menu-wallet" onclick="switchUserMenu('wallet')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap text-slate-300 hover:bg-slate-800/80 transition">
             Wallet & Withdraw
           </button>
+          <button type="button" id="menu-withdrawals" onclick="switchUserMenu('withdrawals')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap text-slate-300 hover:bg-slate-800/80 transition">
+            Withdrawal History
+          </button>
           <button type="button" id="menu-profile" onclick="switchUserMenu('profile')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap text-slate-300 hover:bg-slate-800/80 transition">
             Profile & History
           </button>
@@ -100,34 +103,52 @@
       <!-- Main Content Area -->
       <main class="flex-1 space-y-6 min-w-0">
 
-        <!-- Top Stats -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4">
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+        <!-- Referral Banner Strip -->
+        <div class="bg-gradient-to-r from-slate-900 via-slate-900 to-purple-950/40 border border-slate-800 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div class="flex items-center gap-3 text-xs">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span class="text-slate-400">Your Referral / IB Code:</span>
+            <span id="u-ref" class="font-mono text-sm font-extrabold text-purple-300 tracking-wider">-</span>
+            <button type="button" onclick="copyRefCode()" class="text-[11px] bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 px-2.5 py-1 rounded-lg font-semibold transition">Copy Code</button>
+          </div>
+          <div class="text-xs text-slate-400">
+            Active Daily ROI Rate: <span id="u-roi-pill" class="font-mono font-bold text-amber-300">0.50% / day</span>
+          </div>
+        </div>
+
+        <!-- Top 5 Metric Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          <div class="bg-gradient-to-br from-slate-900 to-emerald-950/30 p-5 rounded-2xl border border-emerald-500/20 shadow-lg">
             <div class="text-[11px] uppercase tracking-wider text-slate-400">Main Wallet Balance</div>
-            <div id="u-wallet" class="text-2xl font-extrabold text-emerald-400 mt-1">$0.00</div>
+            <div id="u-wallet" class="text-2xl font-extrabold text-emerald-400 mt-1.5">$0.00</div>
+            <div class="text-[11px] text-emerald-300/70 mt-1">Available for payout</div>
           </div>
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+
+          <div class="bg-gradient-to-br from-slate-900 to-teal-950/30 p-5 rounded-2xl border border-teal-500/20 shadow-lg">
             <div class="text-[11px] uppercase tracking-wider text-slate-400">Trading Profit</div>
-            <div id="u-trading-profit" class="text-2xl font-extrabold text-teal-400 mt-1">$0.00</div>
+            <div id="u-trading-profit" class="text-2xl font-extrabold text-teal-400 mt-1.5">$0.00</div>
+            <div class="text-[11px] text-slate-400 mt-1">From active packages</div>
           </div>
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
+
+          <div class="bg-gradient-to-br from-slate-900 to-fuchsia-950/30 p-5 rounded-2xl border border-fuchsia-500/20 shadow-lg">
             <div class="text-[11px] uppercase tracking-wider text-slate-400">Bonus Wallet (2X Cap)</div>
-            <div id="u-bonus" class="text-2xl font-extrabold text-fuchsia-400 mt-1">$0.00</div>
+            <div id="u-bonus" class="text-2xl font-extrabold text-fuchsia-400 mt-1.5">$0.00</div>
+            <div class="text-[11px] text-fuchsia-300/70 mt-1">Counts toward 2X expiry</div>
           </div>
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400">Total Earned (ROI + IB)</div>
-            <div id="u-earned" class="text-2xl font-extrabold text-amber-400 mt-1">$0.00</div>
-          </div>
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400">Total IBs</div>
-            <div id="u-ib-stat" class="text-2xl font-extrabold text-sky-400 mt-1">0</div>
-          </div>
-          <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-lg">
-            <div class="text-[11px] uppercase tracking-wider text-slate-400">Your Referral Code</div>
-            <div class="flex items-center justify-between mt-1">
-              <div id="u-ref" class="text-lg font-extrabold text-purple-300">-</div>
-              <button type="button" onclick="copyRefCode()" class="text-[11px] bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 px-2.5 py-1 rounded-lg font-semibold transition">Copy</button>
+
+          <div class="bg-gradient-to-br from-slate-900 to-sky-950/30 p-5 rounded-2xl border border-sky-500/20 shadow-lg">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] uppercase tracking-wider text-slate-400">IB Commission</span>
+              <span class="text-[11px] font-bold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-full">IBs: <span id="u-ib-stat">0</span></span>
             </div>
+            <div id="u-ib-comm" class="text-2xl font-extrabold text-sky-400 mt-1.5">$0.00</div>
+            <div class="text-[11px] text-slate-400 mt-1">From downline ROI profits</div>
+          </div>
+
+          <div class="bg-gradient-to-br from-slate-900 to-amber-950/30 p-5 rounded-2xl border border-amber-500/25 shadow-lg">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400">Daily ROI Rate</div>
+            <div id="u-daily-roi-card" class="text-2xl font-extrabold text-amber-400 mt-1.5">0.50%</div>
+            <div class="text-[11px] text-amber-300/75 mt-1">Live admin setting</div>
           </div>
         </div>
 
@@ -147,7 +168,7 @@
           <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
             <div class="flex items-center justify-between mb-3">
               <h3 class="font-bold text-emerald-400">Recent Transactions (Trading Profit & IB Commission)</h3>
-              <button type="button" onclick="switchUserMenu('ibs')" class="text-xs text-sky-400 hover:underline font-semibold">My IBs Network →</button>
+              <button type="button" onclick="switchUserMenu('withdrawals')" class="text-xs text-amber-400 hover:underline font-semibold">Withdrawal History →</button>
             </div>
             <div id="overview-tx-list" class="space-y-2 text-sm"></div>
           </div>
@@ -271,7 +292,21 @@
           </div>
         </section>
 
-        <!-- SECTION 6: PROFILE & HISTORY -->
+        <!-- SECTION 6: DEDICATED WITHDRAWAL HISTORY TAB -->
+        <section id="sec-withdrawals" class="user-section hidden space-y-6">
+          <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold text-emerald-400">Withdrawal History</h2>
+                <p class="text-xs text-slate-400">Track all your requested payouts, fees, net amounts, and approval status.</p>
+              </div>
+              <button type="button" onclick="switchUserMenu('wallet')" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-3.5 py-1.5 rounded-xl text-xs transition">+ New Withdrawal</button>
+            </div>
+            <div id="tab-withdrawal-history" class="space-y-3 text-sm"></div>
+          </div>
+        </section>
+
+        <!-- SECTION 7: PROFILE & HISTORY -->
         <section id="sec-profile" class="user-section hidden space-y-6">
           <div class="bg-slate-900/90 p-6 rounded-2xl border border-slate-800 shadow-lg">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -785,7 +820,7 @@
       return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300 uppercase mr-2">${t || 'tx'}</span>`;
     }
 
-    function buildPackageCardsHtml(myPkgs) {
+    function buildPackageCardsHtml(myPkgs, dailyRoiPct) {
       if (!myPkgs.length) return '<div class="text-slate-500">No deposits/packages yet</div>';
       return myPkgs
         .map((p) => {
@@ -807,10 +842,11 @@
 
           return `
             <div class="bg-slate-950/75 p-4 rounded-xl border border-slate-800 space-y-2">
-              <div class="flex justify-between items-center">
+              <div class="flex flex-wrap justify-between items-center gap-2">
                 <div>
                   <span class="font-bold text-white">${p.package_name || 'Package'}</span>
                   <span class="text-xs text-slate-400 ml-1.5">Deposit: $${invested.toFixed(2)}</span>
+                  <span class="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full ml-2">ROI: ${dailyRoiPct.toFixed(2)}%/day</span>
                 </div>
                 <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${statusClass}">${statusText}</span>
               </div>
@@ -853,12 +889,12 @@
           const netAmt = parseFloat(w.net_amount || Math.max(0, reqAmt - feeAmt));
           const dt = w.created_at ? new Date(w.created_at).toLocaleString() : '-';
           return `
-            <div class="bg-slate-950/75 p-3.5 rounded-xl border border-slate-800 space-y-1">
-              <div class="flex justify-between items-center">
+            <div class="bg-slate-950/75 p-4 rounded-xl border border-slate-800 space-y-1.5">
+              <div class="flex justify-between items-center gap-2">
                 <span class="font-bold text-white">$${reqAmt.toFixed(2)} <span class="text-xs font-normal text-emerald-400">(Net: $${netAmt.toFixed(2)} | Fee: -$${feeAmt.toFixed(2)})</span></span>
                 ${statusBadgeHtml(w.status)}
               </div>
-              <div class="text-xs text-slate-400 font-mono break-all">${w.binance_address || '-'}</div>
+              <div class="text-xs text-slate-400 font-mono break-all">Binance USDT: ${w.binance_address || '-'}</div>
               <div class="text-[11px] text-slate-500">${dt}</div>
             </div>`;
         })
@@ -907,15 +943,23 @@
       const u = data.user || {};
       const wallet = parseFloat(u.main_wallet) || 0;
       const bonus = parseFloat(u.bonus_wallet) || 0;
-      const earned = parseFloat(u.total_earned) || 0;
       const ibs = Array.isArray(data.myReferrals) ? data.myReferrals : [];
       const myPkgs = Array.isArray(data.myPackages) ? data.myPackages : [];
       const myWithdrawals = Array.isArray(data.withdrawals) ? data.withdrawals : [];
       const txs = Array.isArray(data.transactions) ? data.transactions : [];
 
+      const dailyRoiPct = parseFloat(data.settings?.daily_roi_percent) || 0;
       const tradingProfit = txs
         .filter((t) => String(t.type || '').toLowerCase() === 'trading_profit')
         .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+
+      const ibCommFromTxs = txs
+        .filter((t) => String(t.type || '').toLowerCase() === 'ib_commission')
+        .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+      const ibCommTotal =
+        data.ibCommissionTotal !== undefined && data.ibCommissionTotal !== null
+          ? parseFloat(data.ibCommissionTotal) || 0
+          : ibCommFromTxs;
 
       const ibCommTxs = txs.filter((t) => String(t.type || '').toLowerCase() === 'ib_commission');
 
@@ -939,8 +983,10 @@
       document.getElementById('u-wallet').textContent = '$' + wallet.toFixed(2);
       document.getElementById('u-trading-profit').textContent = '$' + tradingProfit.toFixed(2);
       document.getElementById('u-bonus').textContent = '$' + bonus.toFixed(2);
-      document.getElementById('u-earned').textContent = '$' + earned.toFixed(2);
+      document.getElementById('u-ib-comm').textContent = '$' + ibCommTotal.toFixed(2);
       document.getElementById('u-ib-stat').textContent = String(ibs.length);
+      document.getElementById('u-daily-roi-card').textContent = `${dailyRoiPct.toFixed(2)}%`;
+      document.getElementById('u-roi-pill').textContent = `${dailyRoiPct.toFixed(2)}% / day`;
       document.getElementById('u-ref').textContent = u.referral_code || '-';
       document.getElementById('ib-code-note').textContent = u.referral_code || '-';
       document.getElementById('u-binance-addr').value = u.binance_address || '';
@@ -990,11 +1036,14 @@
         })
         .join('');
 
-      const pkgHtml = buildPackageCardsHtml(myPkgs);
+      const pkgHtml = buildPackageCardsHtml(myPkgs, dailyRoiPct);
+      const wHistHtml = buildUserWithdrawalHistoryHtml(myWithdrawals);
+
       document.getElementById('overview-packages-list').innerHTML = pkgHtml;
       document.getElementById('my-packages-list').innerHTML = pkgHtml;
       document.getElementById('my-deposit-history').innerHTML = buildUserDepositHistoryHtml(myPkgs);
-      document.getElementById('my-withdrawal-history').innerHTML = buildUserWithdrawalHistoryHtml(myWithdrawals);
+      document.getElementById('tab-withdrawal-history').innerHTML = wHistHtml;
+      document.getElementById('my-withdrawal-history').innerHTML = wHistHtml;
 
       document.getElementById('my-ibs-list').innerHTML = buildIbCardsHtml(ibs);
       document.getElementById('my-ib-comm-list').innerHTML = ibCommTxs.length
