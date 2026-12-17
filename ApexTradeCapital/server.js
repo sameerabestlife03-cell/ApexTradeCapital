@@ -569,10 +569,23 @@ app.get('/api/dashboard', auth, async (req, res) => {
 
     let transactions = [];
     try {
-      const [rows] = await conn.query('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 40', [req.user.id]);
+      const [rows] = await conn.query('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 60', [req.user.id]);
       transactions = rows;
     } catch (e) {
       console.error('Transactions query warning:', e.message);
+    }
+
+    let ibCommissionTotal = 0;
+    try {
+      const [ibSumRows] = await conn.query(
+        `SELECT COALESCE(SUM(amount), 0) as total_ib
+         FROM transactions
+         WHERE user_id = ? AND LOWER(type) = 'ib_commission'`,
+        [req.user.id]
+      );
+      ibCommissionTotal = parseFloat(ibSumRows[0]?.total_ib) || 0;
+    } catch (e) {
+      console.error('IB sum query warning:', e.message);
     }
 
     let settings = {};
@@ -590,6 +603,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
       myReferrals,
       withdrawals,
       transactions,
+      ibCommissionTotal,
       settings
     });
   } catch (err) {
