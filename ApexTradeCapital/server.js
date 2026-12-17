@@ -8,13 +8,21 @@ const cron = require('node-cron');
 const path = require('path');
 const fs = require('fs');
 
+process.on('unhandledRejection', (err) => {
+    console.error('Unhandled Rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('Uncaught Exception:', err);
+});
+
 const app = express();
 app.use(express.json());
 app.use(cors());
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-if (!fs.existsSync('./uploads')) fs.mkdirSync('./uploads');
+if (!fs.existsSync('./uploads')) fs.mkdirSync('./uploads', { recursive: true });
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => cb(null, 'uploads/'),
@@ -31,9 +39,11 @@ const pool = mysql.createPool({
     user: process.env.MYSQLUSER || process.env.DB_USER || 'root',
     password: process.env.MYSQLPASSWORD || process.env.DB_PASSWORD || '',
     database: process.env.MYSQLDATABASE || process.env.DB_NAME || 'railway',
-    port: process.env.MYSQLPORT || process.env.DB_PORT || 3306,
+    port: Number(process.env.MYSQLPORT || process.env.DB_PORT || 3306),
     waitForConnections: true,
-    connectionLimit: 10
+    connectionLimit: 10,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 0
 });
 
 async function getUserColumns(conn) {
@@ -42,8 +52,10 @@ async function getUserColumns(conn) {
 }
 
 async function initDB() {
-    const conn = await pool.getConnection();
+    let conn;
     try {
+        conn = await pool.getConnection();
+
         await conn.query(`CREATE TABLE IF NOT EXISTS users (
             id INT AUTO_INCREMENT PRIMARY KEY,
             full_name VARCHAR(100) NOT NULL,
@@ -169,11 +181,12 @@ async function initDB() {
         )`);
 
         console.log('Database initialized successfully');
+    } catch (err) {
+        console.error('Database init error (will retry on next request if transient):', err.message);
     } finally {
-        conn.release();
+        if (conn) conn.release();
     }
 }
-initDB().catch(console.error);
 
 function auth(req, res, next) {
     const token = req.headers.authorization?.split(' ')[1];
@@ -738,7 +751,6 @@ app.post('/api/admin/wallet-adjust', auth, adminOnly, async (req, res) => {
             return res.json({ message: `Deducted $${val.toFixed(2)} from ${u.full_name}'s wallet.` });
         }
 
-        // Credit Bonus -> goes to bonus_wallet, main_wallet, total_earned, and counts toward 2X earning cap
         await conn.query(
             'UPDATE users SET main_wallet = COALESCE(main_wallet, 0) + ?, bonus_wallet = COALESCE(bonus_wallet, 0) + ?, total_earned = COALESCE(total_earned, 0) + ? WHERE id = ?',
             [val, val, val, user_id]
@@ -839,127 +851,4 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
         await conn.query('UPDATE user_packages SET status = ? WHERE id = ?', [status, req.params.id]);
 
         if (status === 'active') {
-            const [uRows] = await conn.query('SELECT email FROM users WHERE id = ?', [rows[0].user_id]);
-            await creditFirstPackageCompanyFee(conn, rows[0].user_id, uRows[0]?.email);
-        }
-
-        res.json({ message: `Deposit marked as ${status}` });
-    } catch (err) {
-        console.error('Deposit Action Error:', err);
-        res.status(500).json({ error: err.message });
-    } finally {
-        conn.release();
-    }
-});
-
-// 12. Admin Mark Withdrawal Paid / Reject
-app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
-    const conn = await pool.getConnection();
-    try {
-        const action = req.body?.action === 'reject' ? 'rejected' : 'paid';
-        const [rows] = await conn.query('SELECT * FROM withdrawals WHERE id = ?', [req.params.id]);
-        if (rows.length === 0) return res.status(404).json({ error: 'Withdrawal not found' });
-
-        const w = rows[0];
-        if (action === 'rejected' && w.status === 'pending') {
-            const refundAmt = parseFloat(w.amount) || 0;
-            await conn.query('UPDATE users SET main_wallet = COALESCE(main_wallet, 0) + ? WHERE id = ?', [refundAmt, w.user_id]);
-            await conn.query(
-                'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "refund", ?, "Withdrawal rejected & refunded")',
-                [w.user_id, refundAmt]
-            );
-        }
-
-        await conn.query('UPDATE withdrawals SET status = ? WHERE id = ?', [action, req.params.id]);
-        res.json({ message: action === 'rejected' ? 'Withdrawal rejected & refunded!' : 'Withdrawal marked as Paid!' });
-    } catch (err) {
-        console.error('Withdraw Action Error:', err);
-        res.status(500).json({ error: err.message });
-    } finally {
-        conn.release();
-    }
-});
-
-// 13. Admin Verify User
-app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
-    try {
-        await pool.query('UPDATE users SET is_verified = 1 WHERE id = ?', [req.params.id]);
-        res.json({ message: 'User verified!' });
-    } catch (err) {
-        console.error('Verify User Error:', err);
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// 14. Admin Reset User Password & Withdrawal Password
-app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
-    const conn = await pool.getConnection();
-    try {
-        const { new_password, new_withdrawal_password } = req.body;
-        const [targetRows] = await conn.query('SELECT id FROM users WHERE id = ?', [req.params.id]);
-        if (targetRows.length === 0) {
-            return res.status(404).json({ error: 'User not found' });
-        }
-
-        const cols = await getUserColumns(conn);
-        let updatedAny = false;
-
-        if (new_password && String(new_password).trim().length > 0) {
-            const hashed = await bcrypt.hash(String(new_password).trim(), 10);
-            if (cols.includes('password')) {
-                await conn.query('UPDATE users SET password = ? WHERE id = ?', [hashed, req.params.id]);
-                updatedAny = true;
-            }
-            if (cols.includes('password_hash')) {
-                await conn.query('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, req.params.id]);
-                updatedAny = true;
-            }
-            if (!updatedAny) {
-                return res.status(400).json({ error: `No password column found in users table. Columns: ${cols.join(', ')}` });
-            }
-        }
-
-        if (new_withdrawal_password && String(new_withdrawal_password).trim().length > 0) {
-            if (!cols.includes('withdrawal_password')) {
-                await conn.query('ALTER TABLE users ADD COLUMN withdrawal_password VARCHAR(255)');
-            }
-            const hashedWp = await bcrypt.hash(String(new_withdrawal_password).trim(), 10);
-            await conn.query('UPDATE users SET withdrawal_password = ? WHERE id = ?', [hashedWp, req.params.id]);
-            updatedAny = true;
-        }
-
-        if (!updatedAny) {
-            return res.status(400).json({ error: 'Please enter a new password or withdrawal password.' });
-        }
-
-        res.json({ message: 'Password updated successfully!' });
-    } catch (err) {
-        console.error('Reset PW Error:', err);
-        res.status(500).json({ error: err.message });
-    } finally {
-        conn.release();
-    }
-});
-
-// 15. Admin Manual Trigger for Daily ROI & Expiry Check
-app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
-    try {
-        await runDailyRoiCycle();
-        res.json({ message: 'Daily ROI cycle & package expiry check completed!' });
-    } catch (err) {
-        console.error('Run ROI Error:', err);
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Cron Job: Mon-Fri Daily ROI & IB Commission
-cron.schedule('0 0 * * 1-5', async () => {
-    console.log('Running Daily ROI & IB Commission Cron Job...');
-    try {
-        await runDailyRoiCycle();
-    } catch (err) {
-        console.error('Cron Error:', err);
-    }
-});
-
-const PORT = process.env.PORT ||
+            const [uRows] = await conn.query('SELECT email FROM users WHERE id = ?',
