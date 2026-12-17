@@ -40,105 +40,6 @@ const pool = mysql.createPool({
 
 let dbReady = false;
 
-async function ensureDB() {
-  if (dbReady) return;
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      full_name VARCHAR(150) NOT NULL,
-      email VARCHAR(150) NOT NULL UNIQUE,
-      password VARCHAR(255) NOT NULL,
-      withdrawal_password VARCHAR(255) DEFAULT NULL,
-      role ENUM('user','admin') DEFAULT 'user',
-      referral_code VARCHAR(50) UNIQUE,
-      referred_by INT DEFAULT NULL,
-      main_wallet DECIMAL(12,2) DEFAULT 0.00,
-      bonus_wallet DECIMAL(12,2) DEFAULT 0.00,
-      binance_address VARCHAR(255) DEFAULT '',
-      binance_qr VARCHAR(255) DEFAULT '',
-      is_verified TINYINT(1) DEFAULT 0,
-      first_pkg_fee_charged TINYINT(1) DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS settings (
-      id INT PRIMARY KEY DEFAULT 1,
-      daily_roi_percent DECIMAL(6,2) DEFAULT 0.50,
-      ib_commission_percent DECIMAL(6,2) DEFAULT 0.50,
-      withdrawal_fee_percent DECIMAL(6,2) DEFAULT 2.00,
-      register_free_bonus DECIMAL(10,2) DEFAULT 25.00,
-      min_withdrawal DECIMAL(10,2) DEFAULT 10.00,
-      admin_binance_address VARCHAR(255) DEFAULT '',
-      admin_binance_qr VARCHAR(255) DEFAULT ''
-    )
-  `);
-  await pool.query('INSERT IGNORE INTO settings (id) VALUES (1)');
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS packages (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(100) NOT NULL,
-      amount DECIMAL(12,2) NOT NULL,
-      max_multiplier DECIMAL(5,2) DEFAULT 2.00
-    )
-  `);
-
-  const [pkgCount] = await pool.query('SELECT COUNT(*) AS cnt FROM packages');
-  if (Number(pkgCount[0]?.cnt || 0) === 0) {
-    await pool.query(`
-      INSERT INTO packages (name, amount, max_multiplier) VALUES
-      ('Starter', 100.00, 2.00),
-      ('Pro', 500.00, 2.00),
-      ('VIP', 1000.00, 2.00)
-    `);
-  }
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS user_packages (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      user_id INT NOT NULL,
-      package_id INT NOT NULL,
-      package_name VARCHAR(100) NOT NULL,
-      invested_amount DECIMAL(12,2) NOT NULL,
-      max_earning_limit DECIMAL(12,2) NOT NULL,
-      total_earned DECIMAL(12,2) DEFAULT 0.00,
-      txid VARCHAR(255) DEFAULT '',
-      receipt_image VARCHAR(255) DEFAULT '',
-      status ENUM('pending','active','expired','rejected') DEFAULT 'pending',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS withdrawals (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      user_id INT NOT NULL,
-      amount DECIMAL(12,2) NOT NULL,
-      fee_amount DECIMAL(12,2) DEFAULT 0.00,
-      net_amount DECIMAL(12,2) DEFAULT 0.00,
-      binance_address VARCHAR(255) DEFAULT '',
-      status ENUM('pending','paid','rejected') DEFAULT 'pending',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS transactions (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      user_id INT NOT NULL,
-      type VARCHAR(50) NOT NULL,
-      amount DECIMAL(12,2) NOT NULL,
-      description VARCHAR(255) DEFAULT '',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  dbReady = true;
-}
-
 async function safeQuery(sql, params = []) {
   try {
     const [rows] = await pool.query(sql, params);
@@ -146,6 +47,108 @@ async function safeQuery(sql, params = []) {
   } catch (err) {
     console.warn('SafeQuery fallback:', err.message);
     return [];
+  }
+}
+
+async function ensureDB() {
+  if (dbReady) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        full_name VARCHAR(150) NOT NULL,
+        email VARCHAR(150) NOT NULL UNIQUE,
+        password VARCHAR(255) NOT NULL,
+        withdrawal_password VARCHAR(255) DEFAULT NULL,
+        role ENUM('user','admin') DEFAULT 'user',
+        referral_code VARCHAR(50) UNIQUE,
+        referred_by INT DEFAULT NULL,
+        main_wallet DECIMAL(12,2) DEFAULT 0.00,
+        bonus_wallet DECIMAL(12,2) DEFAULT 0.00,
+        binance_address VARCHAR(255) DEFAULT '',
+        binance_qr VARCHAR(255) DEFAULT '',
+        is_verified TINYINT(1) DEFAULT 0,
+        first_pkg_fee_charged TINYINT(1) DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS settings (
+        id INT PRIMARY KEY DEFAULT 1,
+        daily_roi_percent DECIMAL(6,2) DEFAULT 0.50,
+        ib_commission_percent DECIMAL(6,2) DEFAULT 0.50,
+        withdrawal_fee_percent DECIMAL(6,2) DEFAULT 2.00,
+        register_free_bonus DECIMAL(10,2) DEFAULT 25.00,
+        min_withdrawal DECIMAL(10,2) DEFAULT 10.00,
+        admin_binance_address VARCHAR(255) DEFAULT '',
+        admin_binance_qr VARCHAR(255) DEFAULT ''
+      )
+    `);
+    await pool.query('INSERT IGNORE INTO settings (id) VALUES (1)');
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS packages (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        max_multiplier DECIMAL(5,2) DEFAULT 2.00
+      )
+    `);
+
+    const [pkgCount] = await pool.query('SELECT COUNT(*) AS cnt FROM packages');
+    if (Number(pkgCount[0]?.cnt || 0) === 0) {
+      await pool.query(`
+        INSERT INTO packages (name, amount, max_multiplier) VALUES
+        ('Starter', 100.00, 2.00),
+        ('Pro', 500.00, 2.00),
+        ('VIP', 1000.00, 2.00)
+      `);
+    }
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_packages (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        package_id INT NOT NULL,
+        package_name VARCHAR(100) NOT NULL,
+        invested_amount DECIMAL(12,2) NOT NULL,
+        max_earning_limit DECIMAL(12,2) NOT NULL,
+        total_earned DECIMAL(12,2) DEFAULT 0.00,
+        txid VARCHAR(255) DEFAULT '',
+        receipt_image VARCHAR(255) DEFAULT '',
+        status ENUM('pending','active','expired','rejected') DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS withdrawals (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        fee_amount DECIMAL(12,2) DEFAULT 0.00,
+        net_amount DECIMAL(12,2) DEFAULT 0.00,
+        binance_address VARCHAR(255) DEFAULT '',
+        status ENUM('pending','paid','rejected') DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS transactions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        type VARCHAR(50) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        description VARCHAR(255) DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    dbReady = true;
+  } catch (err) {
+    console.warn('ensureDB warning:', err.message);
   }
 }
 
@@ -229,17 +232,11 @@ function generateRefCode() {
   return 'ATC' + Math.floor(100000 + Math.random() * 900000);
 }
 
-// HEALTH CHECK
 app.get('/api/health', async (req, res) => {
-  try {
-    await ensureDB();
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
+  await ensureDB();
+  res.json({ ok: true });
 });
 
-// REGISTER
 app.post('/api/register', async (req, res) => {
   await ensureDB();
   try {
@@ -278,7 +275,6 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// LOGIN
 app.post('/api/login', async (req, res) => {
   await ensureDB();
   try {
@@ -320,7 +316,6 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// USER DASHBOARD
 app.get('/api/dashboard', auth, async (req, res) => {
   await ensureDB();
   try {
@@ -406,7 +401,6 @@ app.get('/api/dashboard', auth, async (req, res) => {
   }
 });
 
-// INVEST
 app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
   await ensureDB();
   try {
@@ -431,96 +425,6 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
   }
 });
 
-// SAVE WALLET
 app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res) => {
   await ensureDB();
-  try {
-    const { binance_address, new_withdrawal_password } = req.body || {};
-    const fields = ['binance_address = ?'];
-    const params = [String(binance_address || '')];
-
-    if (req.file) {
-      fields.push('binance_qr = ?');
-      params.push('/uploads/' + req.file.filename);
-    }
-
-    if (new_withdrawal_password && String(new_withdrawal_password).trim().length >= 4) {
-      const wpHash = await bcrypt.hash(String(new_withdrawal_password).trim(), 10);
-      fields.push('withdrawal_password = ?');
-      params.push(wpHash);
-    }
-
-    params.push(req.user.id);
-    await pool.query(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, params);
-    return res.json({ message: 'Wallet & security updated!' });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-// WITHDRAW
-app.post('/api/withdraw', auth, async (req, res) => {
-  await ensureDB();
-  try {
-    const amount = parseFloat(req.body?.amount);
-    const wp = String(req.body?.withdrawal_password || '');
-    if (!amount || amount <= 0) return res.status(400).json({ error: 'Invalid amount' });
-
-    const uRows = await safeQuery('SELECT * FROM users WHERE id = ?', [req.user.id]);
-    if (!uRows.length) return res.status(404).json({ error: 'User not found' });
-    const user = uRows[0];
-
-    if (!user.withdrawal_password) {
-      return res.status(400).json({ error: 'Please set a Withdrawal Password first' });
-    }
-    const wpOk = await bcrypt.compare(wp, String(user.withdrawal_password));
-    if (!wpOk) return res.status(400).json({ error: 'Incorrect Withdrawal Password' });
-
-    const sRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
-    const settings = sRows[0] || {};
-    const minW = parseFloat(settings.min_withdrawal ?? 10);
-    const feePct = parseFloat(settings.withdrawal_fee_percent ?? 2);
-
-    if (amount < minW) {
-      return res.status(400).json({ error: `Minimum withdrawal is $${minW.toFixed(2)}` });
-    }
-    if ((parseFloat(user.main_wallet) || 0) < amount) {
-      return res.status(400).json({ error: 'Insufficient Main Wallet balance' });
-    }
-
-    const feeAmt = Number(((amount * feePct) / 100).toFixed(2));
-    const netAmt = Number(Math.max(0, amount - feeAmt).toFixed(2));
-
-    await pool.query('UPDATE users SET main_wallet = main_wallet - ? WHERE id = ?', [amount, user.id]);
-    await pool.query(
-      `INSERT INTO withdrawals (user_id, amount, fee_amount, net_amount, binance_address, status)
-       VALUES (?, ?, ?, ?, ?, 'pending')`,
-      [user.id, amount, feeAmt, netAmt, user.binance_address || '']
-    );
-    await pool.query(
-      `INSERT INTO transactions (user_id, type, amount, description)
-       VALUES (?, 'withdrawal', ?, ?)`,
-      [user.id, -amount, `Withdrawal request ($${amount.toFixed(2)}, fee $${feeAmt.toFixed(2)})`]
-    );
-
-    return res.json({ message: 'Withdrawal request submitted!' });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-// ADMIN DATA
-app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  try {
-    const settingsRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
-    const pendingDeposits = await safeQuery(`
-      SELECT up.*, u.full_name, u.email FROM user_packages up
-      LEFT JOIN users u ON u.id = up.user_id WHERE up.status = 'pending' ORDER BY up.id DESC
-    `);
-    const pendingWithdrawals = await safeQuery(`
-      SELECT w.*, u.full_name, u.email FROM withdrawals w
-      LEFT JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.id DESC
-    `);
-    const users = await safeQuery(
-      'SELECT
+  try
