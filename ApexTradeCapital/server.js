@@ -48,6 +48,13 @@ const dbConfig = {
 let pool = null;
 let dbInitialized = false;
 
+async function ensureColumn(conn, table, columnName, definition) {
+  const [cols] = await conn.query(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [columnName]);
+  if (!cols || cols.length === 0) {
+    await conn.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${columnName}\` ${definition}`);
+  }
+}
+
 async function ensureDB() {
   if (!pool) {
     pool = mysql.createPool(dbConfig);
@@ -72,6 +79,13 @@ async function ensureDB() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `);
+
+    await ensureColumn(conn, 'users', 'referral_code', 'VARCHAR(40) NULL');
+    await ensureColumn(conn, 'users', 'referred_by', 'INT NULL');
+    await ensureColumn(conn, 'users', 'wallet_balance', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+    await ensureColumn(conn, 'users', 'ib_balance', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+    await ensureColumn(conn, 'users', 'total_earned', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+    await ensureColumn(conn, 'users', 'reg_fee_paid', 'TINYINT(1) NOT NULL DEFAULT 0');
 
     await conn.query(`
       CREATE TABLE IF NOT EXISTS packages (
@@ -162,6 +176,11 @@ async function ensureDB() {
       await conn.query(
         'INSERT INTO users (full_name, email, password_hash, role, referral_code, reg_fee_paid) VALUES (?, ?, ?, ?, ?, 1)',
         ['Apex Admin', adminEmail, hash, 'admin', 'APEXADMIN']
+      );
+    } else {
+      await conn.query(
+        "UPDATE users SET role = 'admin', referral_code = COALESCE(referral_code, 'APEXADMIN'), reg_fee_paid = 1 WHERE email = ?",
+        [adminEmail]
       );
     }
 
@@ -428,286 +447,3 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
     const rows = await safeQuery('SELECT * FROM user_wallets WHERE user_id = ?', [req.user.id]);
     return res.json({ message: 'Wallet saved successfully!', wallet: rows[0] });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/user/withdraw', auth, async (req, res) => {
-  await ensureDB();
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const { amount, source_wallet } = req.body || {};
-    const amt = Number(amount);
-    const source = source_wallet === 'ib' ? 'ib' : 'main';
-
-    if (!amt || amt <= 0) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'Enter a valid withdrawal amount' });
-    }
-
-    const [users] = await conn.query('SELECT * FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
-    if (!users.length) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'User not found' });
-    }
-    const user = users[0];
-    const available = source === 'ib' ? Number(user.ib_balance) : Number(user.wallet_balance);
-
-    if (amt > available) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'Insufficient balance' });
-    }
-
-    const fee = Number((amt * 0.05).toFixed(2));
-    const net = Number((amt - fee).toFixed(2));
-
-    const [wallets] = await conn.query('SELECT * FROM user_wallets WHERE user_id = ?', [req.user.id]);
-    const w = wallets[0] || {};
-    const dest = w.wallet_address || w.binance_pay_id || w.binance_uid || 'Binance Account';
-
-    if (source === 'ib') {
-      await conn.query('UPDATE users SET ib_balance = ib_balance - ? WHERE id = ?', [amt, req.user.id]);
-    } else {
-      await conn.query('UPDATE users SET wallet_balance = wallet_balance - ? WHERE id = ?', [amt, req.user.id]);
-    }
-
-    await conn.query(
-      "INSERT INTO withdrawals (user_id, source_wallet, amount, fee_amount, net_amount, destination, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-      [req.user.id, source, amt, fee, net, dest]
-    );
-
-    await conn.commit();
-    return res.json({ message: 'Withdrawal request submitted!' });
-  } catch (err) {
-    await conn.rollback();
-    return res.status(500).json({ error: err.message });
-  } finally {
-    conn.release();
-  }
-});
-
-app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
-  try {
-    const users = await safeQuery(
-      'SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid, created_at FROM users ORDER BY id DESC'
-    );
-    const packages = await safeQuery(`
-      SELECT up.*, u.full_name, u.email
-      FROM user_packages up
-      JOIN users u ON u.id = up.user_id
-      ORDER BY up.id DESC
-    `);
-    const withdrawals = await safeQuery(`
-      SELECT w.*, u.full_name, u.email
-      FROM withdrawals w
-      JOIN users u ON u.id = w.user_id
-      ORDER BY w.id DESC
-    `);
-    const wallets = await safeQuery(`
-      SELECT uw.*, u.full_name, u.email
-      FROM user_wallets uw
-      JOIN users u ON u.id = uw.user_id
-    `);
-
-    res.json({ users, packages, withdrawals, wallets });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const pkgId = Number(req.params.id);
-    const [rows] = await conn.query('SELECT * FROM user_packages WHERE id = ? FOR UPDATE', [pkgId]);
-    if (!rows.length) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'Package request not found' });
-    }
-    const up = rows[0];
-    if (up.status !== 'pending') {
-      await conn.rollback();
-      return res.status(400).json({ error: 'Already processed' });
-    }
-
-    const [users] = await conn.query('SELECT * FROM users WHERE id = ? FOR UPDATE', [up.user_id]);
-    const user = users[0];
-
-    let netInvested = Number(up.invested_amount);
-    if (!user.reg_fee_paid) {
-      const regFee = Math.min(10, netInvested * 0.1);
-      netInvested = Math.max(0, Number((netInvested - regFee).toFixed(2)));
-      await conn.query('UPDATE users SET reg_fee_paid = 1 WHERE id = ?', [user.id]);
-    }
-
-    const newMaxCap = Number((netInvested * 2).toFixed(2));
-    await conn.query(
-      "UPDATE user_packages SET invested_amount = ?, max_earning_limit = ?, status = 'active', approved_at = NOW() WHERE id = ?",
-      [netInvested, newMaxCap, pkgId]
-    );
-
-    if (user.referred_by) {
-      const ibComm = Number((netInvested * 0.05).toFixed(2));
-      if (ibComm > 0) {
-        await conn.query(
-          'UPDATE users SET ib_balance = ib_balance + ?, total_earned = total_earned + ? WHERE id = ?',
-          [ibComm, ibComm, user.referred_by]
-        );
-        await conn.query(
-          'INSERT INTO ib_commissions (ib_user_id, from_user_id, package_id, invested_amount, commission_amount, rate) VALUES (?, ?, ?, ?, ?, 0.0500)',
-          [user.referred_by, user.id, up.package_id, netInvested, ibComm]
-        );
-      }
-    }
-
-    await conn.commit();
-    await sendEmailNotification(
-      user.email,
-      'ApexTradeCapital - Investment Approved',
-      `<p>Hello ${user.full_name}, your package <b>${up.package_name}</b> ($${netInvested}) is now active.</p>`
-    );
-
-    return res.json({ message: 'Package approved and activated!' });
-  } catch (err) {
-    await conn.rollback();
-    return res.status(500).json({ error: err.message });
-  } finally {
-    conn.release();
-  }
-});
-
-app.post('/api/admin/packages/:id/reject', auth, adminOnly, async (req, res) => {
-  try {
-    await safeQuery("UPDATE user_packages SET status = 'rejected' WHERE id = ?", [Number(req.params.id)]);
-    res.json({ message: 'Package rejected' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/withdrawals/:id/approve', auth, adminOnly, async (req, res) => {
-  try {
-    const wId = Number(req.params.id);
-    const rows = await safeQuery(`
-      SELECT w.*, u.email, u.full_name
-      FROM withdrawals w
-      JOIN users u ON u.id = w.user_id
-      WHERE w.id = ?
-    `, [wId]);
-    if (!rows.length) return res.status(404).json({ error: 'Withdrawal not found' });
-
-    await safeQuery("UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?", [wId]);
-    await sendEmailNotification(
-      rows[0].email,
-      'ApexTradeCapital - Withdrawal Approved',
-      `<p>Hello ${rows[0].full_name}, your withdrawal of <b>$${rows[0].net_amount}</b> has been approved.</p>`
-    );
-    res.json({ message: 'Withdrawal approved' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/withdrawals/:id/reject', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const wId = Number(req.params.id);
-    const [rows] = await conn.query('SELECT * FROM withdrawals WHERE id = ? FOR UPDATE', [wId]);
-    if (!rows.length) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'Withdrawal not found' });
-    }
-    const w = rows[0];
-    if (w.status === 'pending') {
-      if (w.source_wallet === 'ib') {
-        await conn.query('UPDATE users SET ib_balance = ib_balance + ? WHERE id = ?', [w.amount, w.user_id]);
-      } else {
-        await conn.query('UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?', [w.amount, w.user_id]);
-      }
-      await conn.query("UPDATE withdrawals SET status = 'rejected', processed_at = NOW() WHERE id = ?", [wId]);
-    }
-    await conn.commit();
-    res.json({ message: 'Withdrawal rejected and refunded' });
-  } catch (err) {
-    await conn.rollback();
-    res.status(500).json({ error: err.message });
-  } finally {
-    conn.release();
-  }
-});
-
-app.post('/api/admin/users/:id/email', auth, adminOnly, async (req, res) => {
-  try {
-    const userId = Number(req.params.id);
-    const { email, subject, message } = req.body || {};
-    const users = await safeQuery('SELECT * FROM users WHERE id = ?', [userId]);
-    if (!users.length) return res.status(404).json({ error: 'User not found' });
-
-    const newEmail = email ? String(email).trim().toLowerCase() : users[0].email;
-    if (email) {
-      await safeQuery('UPDATE users SET email = ? WHERE id = ?', [newEmail, userId]);
-    }
-
-    if (subject || message) {
-      await sendEmailNotification(
-        newEmail,
-        subject || 'ApexTradeCapital Account Update',
-        `<p>${message || 'Your account email has been updated by administration.'}</p>`
-      );
-    }
-
-    res.json({ message: 'User email updated successfully!', email: newEmail });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/users/:id/password', auth, adminOnly, async (req, res) => {
-  try {
-    const userId = Number(req.params.id);
-    const { password } = req.body || {};
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
-    const hash = await bcrypt.hash(String(password), 10);
-    await safeQuery('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
-    res.json({ message: 'Password updated successfully!' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
-  try {
-    await runDailyRoiDistribution();
-    res.json({ message: 'Daily 0.50% ROI distribution executed!' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({ error: err.message || 'Server error' });
-});
-
-async function startServer() {
-  await ensureDB();
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ApexTradeCapital server running on port ${PORT}`);
-  });
-}
-
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
