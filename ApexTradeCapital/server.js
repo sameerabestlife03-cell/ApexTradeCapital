@@ -145,6 +145,62 @@ async function safeQuery(sql, params = []) {
   }
 }
 
+// Helper: Check if a user has at least one active package
+async function hasActivePackage(userId) {
+  const rows = await safeQuery(
+    "SELECT COUNT(*) AS cnt FROM user_packages WHERE user_id = ? AND status = 'active'",
+    [userId]
+  );
+  return Number(rows[0]?.cnt || 0) > 0;
+}
+
+// Helper: Enforce 200% (or max_earning_limit) across ROI + IB + Bonus for a user's packages
+async function syncUserCapAndExpiry(userId) {
+  const pkgs = await safeQuery(
+    "SELECT * FROM user_packages WHERE user_id = ? AND status IN ('active','expired') ORDER BY id ASC",
+    [userId]
+  );
+  if (!pkgs.length) return;
+
+  const uRows = await safeQuery('SELECT bonus_wallet FROM users WHERE id = ?', [userId]);
+  const bonusAmt = parseFloat(uRows[0]?.bonus_wallet || 0);
+
+  const txRows = await safeQuery(
+    "SELECT type, COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type IN ('trading_profit','ib_commission') GROUP BY type",
+    [userId]
+  );
+  let roiPlusIb = 0;
+  for (const r of txRows) {
+    roiPlusIb += parseFloat(r.total || 0);
+  }
+
+  const totalCountedTowardCap = Math.max(0, roiPlusIb + bonusAmt);
+  const totalMaxCap = pkgs.reduce((sum, p) => {
+    const inv = parseFloat(p.invested_amount || 0);
+    const lim = parseFloat(p.max_earning_limit || inv * 2);
+    return sum + (lim > 0 ? lim : inv * 2);
+  }, 0);
+
+  let remainingCredit = totalCountedTowardCap;
+  for (const p of pkgs) {
+    const inv = parseFloat(p.invested_amount || 0);
+    const lim = parseFloat(p.max_earning_limit || inv * 2) || inv * 2;
+    const allocated = Math.min(lim, Math.max(0, remainingCredit));
+    remainingCredit = Math.max(0, remainingCredit - allocated);
+    const reachedCap = allocated >= lim;
+    const nextStatus = reachedCap ? 'expired' : 'active';
+
+    await pool.query(
+      'UPDATE user_packages SET total_earned = ?, max_earning_limit = ?, status = ? WHERE id = ?',
+      [allocated.toFixed(2), lim.toFixed(2), nextStatus, p.id]
+    );
+  }
+
+  if (totalMaxCap > 0 && totalCountedTowardCap >= totalMaxCap) {
+    await pool.query("UPDATE user_packages SET status = 'expired' WHERE user_id = ? AND status = 'active'", [userId]);
+  }
+}
+
 function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -236,10 +292,12 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// USER DASHBOARD (100% crash-safe across legacy schemas)
+// USER DASHBOARD
 app.get('/api/dashboard', auth, async (req, res) => {
   await ensureDB();
   try {
+    await syncUserCapAndExpiry(req.user.id);
+
     const uRows = await safeQuery('SELECT * FROM users WHERE id = ?', [req.user.id]);
     if (!uRows.length) return res.status(404).json({ error: 'User not found' });
     const rawUser = uRows[0];
@@ -287,9 +345,16 @@ app.get('/api/dashboard', auth, async (req, res) => {
       myReferrals = [];
     }
 
+    const tradingProfitTotal = transactions
+      .filter((t) => String(t.type || '').toLowerCase() === 'trading_profit')
+      .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+
     const ibCommissionTotal = transactions
       .filter((t) => String(t.type || '').toLowerCase() === 'ib_commission')
       .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+
+    const bonusWalletTotal = parseFloat(user.bonus_wallet || 0);
+    const activeCount = await hasActivePackage(req.user.id);
 
     res.json({
       user,
@@ -299,10 +364,12 @@ app.get('/api/dashboard', auth, async (req, res) => {
       withdrawals,
       transactions,
       myReferrals,
-      ibCommissionTotal
+      tradingProfitTotal,
+      ibCommissionTotal,
+      bonusWalletTotal,
+      hasActivePackage: activeCount
     });
   } catch (err) {
-    console.error('Dashboard fatal:', err);
     res.status(500).json({ error: 'Dashboard error: ' + err.message });
   }
 });
@@ -439,41 +506,60 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
   res.json({ message: 'Withdrawal updated' });
 });
 
+// ADMIN RUN ROI (Only active packages get ROI, and IB is paid ONLY if upline has at least 1 active package)
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   await ensureDB();
   const sRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
   const s = sRows[0] || {};
   const roiPct = parseFloat(s.daily_roi_percent || 0.5);
   const ibPct = parseFloat(s.ib_commission_percent || 0.5);
-  const activePkgs = await safeQuery("SELECT * FROM user_packages WHERE status = 'active'");
+  const activePkgs = await safeQuery("SELECT * FROM user_packages WHERE status = 'active' ORDER BY id ASC");
+
+  const touchedUsers = new Set();
 
   for (const p of activePkgs) {
-    const invested = parseFloat(p.invested_amount);
-    const maxLim = parseFloat(p.max_earning_limit || invested * 2);
+    // Re-check if still active (in case an earlier package in same loop expired it)
+    const freshPkg = await safeQuery('SELECT * FROM user_packages WHERE id = ?', [p.id]);
+    if (!freshPkg.length || freshPkg[0].status !== 'active') continue;
+
+    const invested = parseFloat(freshPkg[0].invested_amount);
+    const maxLim = parseFloat(freshPkg[0].max_earning_limit || invested * 2);
     const dailyProfit = Number(((invested * roiPct) / 100).toFixed(2));
-    const newTotal = parseFloat(p.total_earned) + dailyProfit;
 
     await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [dailyProfit, p.user_id]);
     await pool.query(
       'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "trading_profit", ?, ?)',
       [p.user_id, dailyProfit, `Daily ROI (${roiPct}%) on ${p.package_name || 'Package'}`]
     );
-    const nextStatus = newTotal >= maxLim ? 'expired' : 'active';
-    await pool.query('UPDATE user_packages SET total_earned = ?, status = ? WHERE id = ?', [newTotal, nextStatus, p.id]);
+    touchedUsers.add(p.user_id);
 
+    await syncUserCapAndExpiry(p.user_id);
+
+    // IB commission ONLY when upline has at least one ACTIVE package
     const u = await safeQuery('SELECT referred_by FROM users WHERE id = ?', [p.user_id]);
-    if (u.length && u[0].referred_by && ibPct > 0) {
-      const ibAmt = Number(((dailyProfit * ibPct) / 100).toFixed(2));
-      if (ibAmt > 0) {
-        await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [ibAmt, u[0].referred_by]);
-        await pool.query(
-          'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "ib_commission", ?, ?)',
-          [u[0].referred_by, ibAmt, `IB Commission (${ibPct}%) from downline ROI`]
-        );
+    const uplineId = u[0]?.referred_by;
+    if (uplineId && ibPct > 0) {
+      const uplineActive = await hasActivePackage(uplineId);
+      if (uplineActive) {
+        const ibAmt = Number(((dailyProfit * ibPct) / 100).toFixed(2));
+        if (ibAmt > 0) {
+          await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [ibAmt, uplineId]);
+          await pool.query(
+            'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "ib_commission", ?, ?)',
+            [uplineId, ibAmt, `IB Commission (${ibPct}%) from downline ROI`]
+          );
+          touchedUsers.add(uplineId);
+          await syncUserCapAndExpiry(uplineId);
+        }
       }
     }
   }
-  res.json({ message: `Daily ROI (${roiPct}%) distributed to ${activePkgs.length} active packages!` });
+
+  for (const uid of touchedUsers) {
+    await syncUserCapAndExpiry(uid);
+  }
+
+  res.json({ message: `Daily ROI (${roiPct}%) processed & 200% caps updated!` });
 });
 
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
