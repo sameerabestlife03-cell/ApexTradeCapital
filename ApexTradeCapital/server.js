@@ -472,11 +472,15 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
       SELECT w.*, u.full_name, u.email FROM withdrawals w
       LEFT JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.id DESC
     `);
+    const users = await safeQuery(
+      'SELECT id, full_name, email, role, referral_code, main_wallet, bonus_wallet FROM users ORDER BY id DESC'
+    );
 
     res.json({
       settings: settingsRows[0] || {},
       pendingDeposits,
-      pendingWithdrawals
+      pendingWithdrawals,
+      users
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -519,7 +523,6 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
     if (!freshPkg.length || freshPkg[0].status !== 'active') continue;
 
     const invested = parseFloat(freshPkg[0].invested_amount);
-    const maxLim = parseFloat(freshPkg[0].max_earning_limit || invested * 2);
     const dailyProfit = Number(((invested * roiPct) / 100).toFixed(2));
 
     await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [dailyProfit, p.user_id]);
@@ -539,66 +542,3 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
         const ibAmt = Number(((dailyProfit * ibPct) / 100).toFixed(2));
         if (ibAmt > 0) {
           await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [ibAmt, uplineId]);
-          await pool.query(
-            'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "ib_commission", ?, ?)',
-            [uplineId, ibAmt, `IB Commission (${ibPct}%) from downline ROI`]
-          );
-          touchedUsers.add(uplineId);
-          await syncUserCapAndExpiry(uplineId);
-        }
-      }
-    }
-  }
-
-  for (const uid of touchedUsers) {
-    await syncUserCapAndExpiry(uid);
-  }
-
-  res.json({ message: `Daily ROI (${roiPct}%) processed & 200% caps updated!` });
-});
-
-app.post('/api/admin/update-email/:id', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  try {
-    const cleanEmail = String(req.body.new_email || '').trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      return res.status(400).json({ error: 'Valid new email is required' });
-    }
-    const dup = await safeQuery(
-      'SELECT id FROM users WHERE LOWER(TRIM(email)) = ? AND id <> ?',
-      [cleanEmail, req.params.id]
-    );
-    if (dup.length > 0) {
-      return res.status(400).json({ error: 'That email is already used by another account' });
-    }
-    await pool.query('UPDATE users SET email = ? WHERE id = ?', [cleanEmail, req.params.id]);
-    res.json({ message: 'User email updated successfully!' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
-  await ensureDB();
-  const { daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, admin_binance_address } = req.body;
-  const fields = [
-    'daily_roi_percent = ?',
-    'ib_commission_percent = ?',
-    'withdrawal_fee_percent = ?',
-    'register_free_bonus = ?',
-    'admin_binance_address = ?'
-  ];
-  const params = [daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, admin_binance_address];
-  if (req.file) {
-    fields.push('admin_binance_qr = ?');
-    params.push('/uploads/' + req.file.filename);
-  }
-  await pool.query(`UPDATE settings SET ${fields.join(', ')} WHERE id = 1`, params);
-  res.json({ message: 'Settings saved!' });
-});
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
