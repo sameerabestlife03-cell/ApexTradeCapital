@@ -189,32 +189,41 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// LOGIN
+// LOGIN (supports bcrypt hash or plain text fallback if legacy)
 app.post('/api/login', async (req, res) => {
   await ensureDB();
   try {
     const { email, password } = req.body;
     const cleanEmail = (email || '').trim().toLowerCase();
-    if (!cleanEmail || !password) {
+    const rawPass = String(password || '');
+    if (!cleanEmail || !rawPass) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
+
     const [users] = await pool.query('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
     if (users.length === 0) return res.status(400).json({ error: 'Email not found' });
 
     const user = users[0];
-    const storedHash = user.password || user.password_hash || '';
+    const storedHash = String(user.password || user.password_hash || '').trim();
     if (!storedHash) return res.status(400).json({ error: 'Password not set for this account' });
 
-    const valid = await bcrypt.compare(String(password), String(storedHash));
+    let valid = false;
+    if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+      valid = await bcrypt.compare(rawPass, storedHash);
+    } else {
+      valid = rawPass === storedHash;
+    }
+
     if (!valid) return res.status(400).json({ error: 'Invalid password' });
 
-    const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign({ id: user.id, role: user.role || 'user' }, JWT_SECRET, { expiresIn: '30d' });
     res.json({
       token,
-      user: { id: user.id, full_name: user.full_name, email: user.email, role: user.role }
+      user: { id: user.id, full_name: user.full_name, email: user.email, role: user.role || 'user' }
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Login error:', err);
+    res.status(500).json({ error: 'Server login error: ' + err.message });
   }
 });
 
@@ -222,29 +231,34 @@ app.post('/api/login', async (req, res) => {
 app.get('/api/dashboard', auth, async (req, res) => {
   await ensureDB();
   try {
-    const [uRows] = await pool.query(
-      `SELECT id, full_name, email, role, referral_code, main_wallet, bonus_wallet,
-              binance_address, binance_qr, is_verified, first_pkg_fee_charged,
-              (withdrawal_password IS NOT NULL AND withdrawal_password <> '') AS has_withdrawal_password
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
+    const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
     if (!uRows.length) return res.status(404).json({ error: 'User not found' });
-    const user = uRows[0];
+    const rawUser = uRows[0];
+    const user = {
+      id: rawUser.id,
+      full_name: rawUser.full_name,
+      email: rawUser.email,
+      role: rawUser.role || 'user',
+      referral_code: rawUser.referral_code || '',
+      main_wallet: rawUser.main_wallet ?? 0,
+      bonus_wallet: rawUser.bonus_wallet ?? 0,
+      binance_address: rawUser.binance_address || '',
+      is_verified: rawUser.is_verified ?? 0
+    };
 
     const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
     const settings = settingsRows[0] || {};
     const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
     const [myPackages] = await pool.query(
-      'SELECT * FROM user_packages WHERE user_id = ? ORDER BY created_at DESC',
+      'SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC',
       [req.user.id]
     );
     const [withdrawals] = await pool.query(
-      'SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC',
+      'SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC',
       [req.user.id]
     );
     const [transactions] = await pool.query(
-      'SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100',
+      'SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100',
       [req.user.id]
     );
     const [myReferrals] = await pool.query(
@@ -272,7 +286,8 @@ app.get('/api/dashboard', auth, async (req, res) => {
       ibCommissionTotal: parseFloat(ibSum[0]?.total || 0)
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Dashboard error:', err);
+    res.status(500).json({ error: 'Dashboard error: ' + err.message });
   }
 });
 
@@ -305,10 +320,6 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
     const { binance_address, new_withdrawal_password } = req.body;
     const fields = ['binance_address = ?'];
     const params = [binance_address || ''];
-    if (req.file) {
-      fields.push('binance_qr = ?');
-      params.push('/uploads/' + req.file.filename);
-    }
     if (new_withdrawal_password && new_withdrawal_password.trim().length >= 4) {
       const wpHash = await bcrypt.hash(new_withdrawal_password.trim(), 10);
       fields.push('withdrawal_password = ?');
@@ -368,46 +379,25 @@ app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
   await ensureDB();
   try {
     const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
-    const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
-    const [users] = await pool.query(`
-      SELECT u.id, u.full_name, u.email, u.role, u.is_verified, u.main_wallet, u.bonus_wallet,
-             COALESCE((SELECT SUM(invested_amount) FROM user_packages WHERE user_id = u.id AND status IN ('active','expired')), 0) AS total_deposit,
-             COALESCE((SELECT SUM(amount) FROM transactions WHERE user_id = u.id AND type IN ('trading_profit','ib_commission','bonus')), 0) AS total_earned,
-             COALESCE((SELECT SUM(amount) FROM withdrawals WHERE user_id = u.id AND status = 'paid'), 0) AS total_paid
-      FROM users u ORDER BY u.id DESC
-    `);
     const [pendingDeposits] = await pool.query(`
       SELECT up.*, u.full_name, u.email FROM user_packages up
-      JOIN users u ON u.id = up.user_id WHERE up.status = 'pending' ORDER BY up.created_at DESC
-    `);
-    const [allDeposits] = await pool.query(`
-      SELECT up.*, u.full_name, u.email FROM user_packages up
-      JOIN users u ON u.id = up.user_id ORDER BY up.created_at DESC
+      JOIN users u ON u.id = up.user_id WHERE up.status = 'pending' ORDER BY up.id DESC
     `);
     const [pendingWithdrawals] = await pool.query(`
       SELECT w.*, u.full_name, u.email FROM withdrawals w
-      JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.created_at DESC
-    `);
-    const [allWithdrawals] = await pool.query(`
-      SELECT w.*, u.full_name, u.email FROM withdrawals w
-      JOIN users u ON u.id = w.user_id ORDER BY w.created_at DESC
+      JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.id DESC
     `);
 
     res.json({
       settings: settingsRows[0] || {},
-      packages,
-      users,
       pendingDeposits,
-      allDeposits,
-      pendingWithdrawals,
-      allWithdrawals
+      pendingWithdrawals
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// ADMIN APPROVE/REJECT DEPOSIT
 app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
   await ensureDB();
   const status = req.body.action === 'approve' ? 'active' : 'rejected';
@@ -415,7 +405,6 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
   res.json({ message: 'Deposit updated' });
 });
 
-// ADMIN APPROVE/REJECT WITHDRAWAL
 app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
   await ensureDB();
   const [wRows] = await pool.query('SELECT * FROM withdrawals WHERE id = ?', [req.params.id]);
@@ -430,7 +419,6 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
   res.json({ message: 'Withdrawal updated' });
 });
 
-// ADMIN RUN ROI
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   await ensureDB();
   const [sRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
@@ -468,7 +456,6 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   res.json({ message: `Daily ROI (${roiPct}%) distributed to ${activePkgs.length} active packages!` });
 });
 
-// ADMIN SETTINGS
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
   await ensureDB();
   const { daily_roi_percent, ib_commission_percent, withdrawal_fee_percent, register_free_bonus, admin_binance_address } = req.body;
@@ -486,54 +473,6 @@ app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr
   }
   await pool.query(`UPDATE settings SET ${fields.join(', ')} WHERE id = 1`, params);
   res.json({ message: 'Settings saved!' });
-});
-
-// ADMIN PACKAGES
-app.post('/api/admin/packages', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  const { name, amount, max_multiplier } = req.body;
-  await pool.query('INSERT INTO packages (name, amount, max_multiplier) VALUES (?, ?, ?)', [name, amount, max_multiplier || 2]);
-  res.json({ message: 'Package added!' });
-});
-app.delete('/api/admin/packages/:id', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  await pool.query('DELETE FROM packages WHERE id = ?', [req.params.id]);
-  res.json({ message: 'Package deleted!' });
-});
-
-// ADMIN VERIFY & RESET PASSWORD
-app.post('/api/admin/verify-user/:id', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  await pool.query('UPDATE users SET is_verified = 1 WHERE id = ?', [req.params.id]);
-  res.json({ message: 'User verified!' });
-});
-app.post('/api/admin/reset-password/:id', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  const { new_password, new_withdrawal_password } = req.body;
-  if (new_password) {
-    const h = await bcrypt.hash(String(new_password), 10);
-    await pool.query('UPDATE users SET password = ? WHERE id = ?', [h, req.params.id]);
-  }
-  if (new_withdrawal_password) {
-    const h2 = await bcrypt.hash(String(new_withdrawal_password), 10);
-    await pool.query('UPDATE users SET withdrawal_password = ? WHERE id = ?', [h2, req.params.id]);
-  }
-  res.json({ message: 'Password updated!' });
-});
-
-// ADMIN WALLET ADJUST
-app.post('/api/admin/wallet-adjust', auth, adminOnly, async (req, res) => {
-  await ensureDB();
-  const { user_id, mode, amount, note } = req.body;
-  const amt = parseFloat(amount);
-  if (mode === 'bonus') {
-    await pool.query('UPDATE users SET main_wallet = main_wallet + ?, bonus_wallet = bonus_wallet + ? WHERE id = ?', [amt, amt, user_id]);
-    await pool.query('INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "bonus", ?, ?)', [user_id, amt, note || 'Admin Bonus']);
-  } else {
-    await pool.query('UPDATE users SET main_wallet = main_wallet - ? WHERE id = ?', [amt, user_id]);
-    await pool.query('INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "deduct", ?, ?)', [user_id, -amt, note || 'Admin Deduction']);
-  }
-  res.json({ message: 'Wallet adjusted!' });
 });
 
 app.get('*', (req, res) => {
