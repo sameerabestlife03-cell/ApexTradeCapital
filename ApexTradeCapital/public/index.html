@@ -6,61 +6,418 @@
   <title>ApexTradeCapital</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans selection:bg-amber-500/30 selection:text-amber-200">
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
 
-  <!-- Navbar -->
-  <nav class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800/90 px-6 py-4 flex justify-between items-center sticky top-0 z-30">
+  <nav class="bg-slate-900/90 border-b border-slate-800 px-6 py-4 flex justify-between items-center sticky top-0 z-30">
     <div class="flex items-center gap-3">
-      <div class="text-xl font-extrabold tracking-wide bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 bg-clip-text text-transparent">ApexTradeCapital</div>
-      <span class="hidden sm:inline-block text-[11px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full font-medium">Trading & IB Portal</span>
+      <div class="text-xl font-extrabold text-amber-400">ApexTradeCapital</div>
+      <span class="hidden sm:inline-block text-[11px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full">Trading & IB Portal</span>
     </div>
     <div id="nav-user" class="hidden flex items-center gap-4">
       <span id="nav-name" class="text-sm font-medium text-slate-300 hidden sm:inline"></span>
-      <button type="button" onclick="logout()" class="bg-red-600/90 hover:bg-red-600 px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow">Logout</button>
+      <button type="button" onclick="logout()" class="bg-red-600 hover:bg-red-700 px-3.5 py-1.5 rounded-lg text-xs font-bold">Logout</button>
     </div>
   </nav>
 
-  <!-- Auth Section -->
-  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900/95 p-8 rounded-2xl border border-slate-800 shadow-2xl">
+  <!-- Auth -->
+  <div id="auth-section" class="max-w-md mx-auto mt-12 bg-slate-900 p-8 rounded-2xl border border-slate-800 shadow-2xl">
     <div class="flex gap-4 mb-6 border-b border-slate-800 pb-3">
       <button type="button" id="tab-login" onclick="showTab('login')" class="font-bold text-amber-400 border-b-2 border-amber-400 pb-1">Login</button>
       <button type="button" id="tab-register" onclick="showTab('register')" class="font-bold text-slate-400 pb-1">Register</button>
     </div>
+    <div id="auth-msg" class="hidden mb-4 p-3 rounded-lg text-xs font-medium bg-red-950 border border-red-700 text-red-200"></div>
 
-    <div id="auth-msg" class="hidden mb-4 p-3 rounded-lg text-xs font-medium bg-red-950/80 border border-red-700 text-red-200"></div>
-
-    <!-- Login Form -->
     <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="login-email" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="login-password" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
-      </div>
-      <button type="submit" id="login-btn" class="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 font-extrabold py-2.5 rounded-xl transition shadow-lg">Login</button>
-      <p class="text-xs text-slate-400 text-center mt-2">Forgot password? Contact Admin to reset your password.</p>
+      <input type="email" id="login-email" required placeholder="Email" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <input type="password" id="login-password" required placeholder="Login Password" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <button type="submit" id="login-btn" class="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold py-2.5 rounded-xl">Login</button>
     </form>
 
-    <!-- Register Form -->
     <form id="register-form" onsubmit="handleRegister(event)" class="space-y-4 hidden">
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Full Name</label>
-        <input type="text" id="reg-name" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Email</label>
-        <input type="email" id="reg-email" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Login Password</label>
-        <input type="password" id="reg-password" required class="w-full bg-slate-800/90 border border-slate-700 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-emerald-400" />
-      </div>
-      <div>
-        <label class="block text-xs text-amber-400 mb-1">Withdrawal Password (PIN / Password for Payouts)</label>
-        <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Min 4 characters" class="w-full bg-slate-800/90 border border-amber-500/50 rounded-xl p-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Referral / IB Code (Optional)</label>
-        <input type="text" id="reg-ref" placeholder="e.g. ATC123456" class="w-full bg-slate-
+      <input type="text" id="reg-name" required placeholder="Full Name" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <input type="email" id="reg-email" required placeholder="Email" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <input type="password" id="reg-password" required placeholder="Login Password" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <input type="password" id="reg-withdraw-password" required minlength="4" placeholder="Withdrawal Password (min 4 chars)" class="w-full bg-slate-800 border border-amber-500/50 rounded-xl p-2.5 text-sm text-white" />
+      <input type="text" id="reg-ref" placeholder="Referral / IB Code (Optional)" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-sm text-white" />
+      <button type="submit" id="reg-btn" class="w-full bg-emerald-400 hover:bg-emerald-500 text-slate-950 font-extrabold py-2.5 rounded-xl">Create Account</button>
+    </form>
+  </div>
+
+  <!-- User Dashboard -->
+  <div id="user-dashboard" class="hidden max-w-7xl mx-auto p-4 sm:p-6">
+    <div class="flex flex-col lg:flex-row gap-6">
+      <aside class="lg:w-64 shrink-0">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex lg:flex-col gap-1.5 overflow-x-auto">
+          <button type="button" id="menu-overview" onclick="switchUserMenu('overview')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold bg-amber-500 text-slate-950">Overview</button>
+          <button type="button" id="menu-invest" onclick="switchUserMenu('invest')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">Invest Package</button>
+          <button type="button" id="menu-packages" onclick="switchUserMenu('packages')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">My Deposits & Expiry</button>
+          <button type="button" id="menu-ibs" onclick="switchUserMenu('ibs')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">My IBs Network</button>
+          <button type="button" id="menu-wallet" onclick="switchUserMenu('wallet')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">Wallet & Withdraw</button>
+          <button type="button" id="menu-withdrawals" onclick="switchUserMenu('withdrawals')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">Withdrawal History</button>
+          <button type="button" id="menu-profile" onclick="switchUserMenu('profile')" class="user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800">Profile & History</button>
+        </div>
+      </aside>
+
+      <main class="flex-1 space-y-6 min-w-0">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          <div class="bg-slate-900 p-5 rounded-2xl border border-emerald-500/20">
+            <div class="text-[11px] uppercase text-slate-400">Main Wallet Balance</div>
+            <div id="u-wallet" class="text-2xl font-extrabold text-emerald-400 mt-1">$0.00</div>
+          </div>
+          <div class="bg-slate-900 p-5 rounded-2xl border border-teal-500/20">
+            <div class="text-[11px] uppercase text-slate-400">Trading Profit</div>
+            <div id="u-trading-profit" class="text-2xl font-extrabold text-teal-400 mt-1">$0.00</div>
+          </div>
+          <div class="bg-slate-900 p-5 rounded-2xl border border-fuchsia-500/20">
+            <div class="text-[11px] uppercase text-slate-400">Bonus Wallet (2X Cap)</div>
+            <div id="u-bonus" class="text-2xl font-extrabold text-fuchsia-400 mt-1">$0.00</div>
+          </div>
+          <div class="bg-slate-900 p-5 rounded-2xl border border-sky-500/20">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] uppercase text-slate-400">IB Commission</span>
+              <div class="flex items-center gap-1">
+                <span class="text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full">IB: <span id="u-ib-pct">0.50%</span></span>
+                <span class="text-[10px] font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">IBs: <span id="u-ib-stat">0</span></span>
+              </div>
+            </div>
+            <div id="u-ib-comm" class="text-2xl font-extrabold text-sky-400 mt-1">$0.00</div>
+          </div>
+          <div class="bg-slate-900 p-5 rounded-2xl border border-amber-500/25">
+            <div class="text-[11px] uppercase text-slate-400">Daily ROI Rate</div>
+            <div id="u-daily-roi-card" class="text-2xl font-extrabold text-amber-400 mt-1">0.50%</div>
+          </div>
+        </div>
+
+        <section id="sec-overview" class="user-section space-y-4">
+          <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+            <h2 class="font-bold text-white mb-3">Active Packages & Expiry Progress</h2>
+            <div id="overview-packages-list" class="space-y-2 text-sm"></div>
+          </div>
+          <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
+            <h3 class="font-bold text-emerald-400 mb-3">Recent Transactions</h3>
+            <div id="overview-tx-list" class="space-y-2 text-sm"></div>
+          </div>
+        </section>
+
+        <section id="sec-invest" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800 max-w-xl">
+          <h2 class="font-bold text-amber-400 mb-3">Invest in a Package</h2>
+          <form onsubmit="handleInvest(event)" class="space-y-3">
+            <select id="pkg-select" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm"></select>
+            <input type="text" id="invest-txid" required placeholder="Binance TXID" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm" />
+            <input type="file" id="invest-receipt" accept="image/*" class="text-xs text-slate-400" />
+            <button type="submit" class="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-lg">Submit Investment</button>
+          </form>
+        </section>
+
+        <section id="sec-packages" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800">
+          <h2 class="font-bold text-white mb-3">My Deposits & Expiry</h2>
+          <div id="my-packages-list" class="space-y-2 text-sm"></div>
+        </section>
+
+        <section id="sec-ibs" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+          <h2 class="font-bold text-sky-400">My IBs Network (Code: <span id="u-ref" class="font-mono">-</span>)</h2>
+          <div id="my-ibs-list" class="space-y-2 text-sm"></div>
+        </section>
+
+        <section id="sec-wallet" class="user-section hidden grid grid-cols-1 md:grid-cols-2 gap-6">
+          <form onsubmit="saveWallet(event)" class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+            <h2 class="font-bold text-emerald-400">Save Binance Wallet</h2>
+            <input type="text" id="u-binance-addr" required placeholder="Binance USDT Address" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm" />
+            <input type="password" id="u-new-wp" placeholder="New Withdrawal Password (optional)" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm" />
+            <button type="submit" class="bg-slate-700 px-4 py-2 rounded-lg text-sm font-semibold">Save</button>
+          </form>
+          <form onsubmit="handleWithdraw(event)" class="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-3">
+            <h2 class="font-bold text-amber-400">Request Withdrawal</h2>
+            <input type="number" step="0.01" id="withdraw-amount" required placeholder="Amount (USD)" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm" />
+            <input type="password" id="withdraw-pw-input" required placeholder="Withdrawal Password" class="w-full bg-slate-800 border border-amber-500/50 rounded-lg p-2.5 text-sm" />
+            <button type="submit" class="w-full bg-emerald-500 text-slate-950 font-bold py-2.5 rounded-lg">Withdraw</button>
+          </form>
+        </section>
+
+        <section id="sec-withdrawals" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800">
+          <h2 class="font-bold text-emerald-400 mb-3">Withdrawal History</h2>
+          <div id="tab-withdrawal-history" class="space-y-2 text-sm"></div>
+        </section>
+
+        <section id="sec-profile" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-4">
+          <div>
+            <h2 id="prof-name" class="text-lg font-bold">-</h2>
+            <div id="prof-email" class="text-xs text-slate-400">-</div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <h3 class="font-bold text-sky-400 mb-2">My Deposit History</h3>
+              <div id="my-deposit-history" class="space-y-2 text-sm"></div>
+            </div>
+            <div>
+              <h3 class="font-bold text-emerald-400 mb-2">My Withdrawal History</h3>
+              <div id="my-withdrawal-history" class="space-y-2 text-sm"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard -->
+  <div id="admin-dashboard" class="hidden max-w-7xl mx-auto p-6 space-y-6">
+    <div class="flex justify-between items-center">
+      <h1 class="text-xl font-bold text-amber-400">Admin Panel</h1>
+      <button type="button" onclick="runAdminRoi()" class="bg-sky-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-xs">Run Daily ROI Now</button>
+    </div>
+    <form onsubmit="saveAdminSettings(event)" class="bg-slate-900 p-5 rounded-2xl border border-slate-800 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+      <div><label class="text-xs text-slate-400">Daily ROI %</label><input type="number" step="0.01" id="adm-roi" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" /></div>
+      <div><label class="text-xs text-slate-400">IB Comm %</label><input type="number" step="0.01" id="adm-ib" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" /></div>
+      <div><label class="text-xs text-slate-400">Withdraw Fee %</label><input type="number" step="0.01" id="adm-wfee" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" /></div>
+      <div><label class="text-xs text-slate-400">1st Pkg Fee $</label><input type="number" step="0.01" id="adm-regbonus" class="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm" /></div>
+      <button type="submit" class="bg-amber-500 text-slate-950 font-bold py-2 rounded-lg text-sm">Save Settings</button>
+      <input type="text" id="adm-wallet" placeholder="Admin Binance USDT Address" class="sm:col-span-5 bg-slate-800 border border-slate-700 rounded p-2 text-sm" />
+    </form>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="bg-slate-900 p-5 rounded-2xl border border-slate-800"><h2 class="font-bold text-sky-400 mb-3">Pending Deposits</h2><div id="adm-deposits" class="space-y-2 text-sm"></div></div>
+      <div class="bg-slate-900 p-5 rounded-2xl border border-slate-800"><h2 class="font-bold text-emerald-400 mb-3">Pending Withdrawals</h2><div id="adm-withdrawals" class="space-y-2 text-sm"></div></div>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('token');
+
+    function showTab(tab) {
+      document.getElementById('login-form').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('register-form').classList.toggle('hidden', tab !== 'register');
+      document.getElementById('tab-login').className = tab === 'login' ? 'font-bold text-amber-400 border-b-2 border-amber-400 pb-1' : 'font-bold text-slate-400 pb-1';
+      document.getElementById('tab-register').className = tab === 'register' ? 'font-bold text-amber-400 border-b-2 border-amber-400 pb-1' : 'font-bold text-slate-400 pb-1';
+    }
+
+    function setAuthMsg(msg, ok = false) {
+      const el = document.getElementById('auth-msg');
+      el.textContent = msg;
+      el.className = ok
+        ? 'mb-4 p-3 rounded-lg text-xs font-medium bg-emerald-950 border border-emerald-700 text-emerald-200'
+        : 'mb-4 p-3 rounded-lg text-xs font-medium bg-red-950 border border-red-700 text-red-200';
+      el.classList.remove('hidden');
+    }
+
+    function switchUserMenu(sec) {
+      document.querySelectorAll('.user-section').forEach(e => e.classList.add('hidden'));
+      document.getElementById('sec-' + sec)?.classList.remove('hidden');
+      document.querySelectorAll('.user-menu-btn').forEach(b => {
+        b.className = 'user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800';
+      });
+      const active = document.getElementById('menu-' + sec);
+      if (active) active.className = 'user-menu-btn w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold bg-amber-500 text-slate-950';
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      const body = {
+        full_name: document.getElementById('reg-name').value.trim(),
+        email: document.getElementById('reg-email').value.trim(),
+        password: document.getElementById('reg-password').value,
+        withdrawal_password: document.getElementById('reg-withdraw-password').value,
+        referral_code: document.getElementById('reg-ref').value.trim()
+      };
+      const res = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) return setAuthMsg(data.error || 'Registration failed');
+      showTab('login');
+      setAuthMsg(data.message, true);
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const body = {
+        email: document.getElementById('login-email').value.trim(),
+        password: document.getElementById('login-password').value
+      };
+      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) return setAuthMsg(data.error || 'Login failed');
+      localStorage.setItem('token', data.token);
+      token = data.token;
+      initApp();
+    }
+
+    function logout() {
+      localStorage.removeItem('token');
+      token = null;
+      document.getElementById('nav-user').classList.add('hidden');
+      document.getElementById('user-dashboard').classList.add('hidden');
+      document.getElementById('admin-dashboard').classList.add('hidden');
+      document.getElementById('auth-section').classList.remove('hidden');
+    }
+
+    async function initApp() {
+      if (!token) return;
+      const res = await fetch('/api/dashboard', { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok) return logout();
+      const data = await res.json();
+      document.getElementById('auth-section').classList.add('hidden');
+      document.getElementById('nav-user').classList.remove('hidden');
+      document.getElementById('nav-name').textContent = `${data.user.full_name} (${data.user.role.toUpperCase()})`;
+
+      if (data.user.role === 'admin') {
+        document.getElementById('admin-dashboard').classList.remove('hidden');
+        document.getElementById('user-dashboard').classList.add('hidden');
+        loadAdminData();
+      } else {
+        document.getElementById('user-dashboard').classList.remove('hidden');
+        document.getElementById('admin-dashboard').classList.add('hidden');
+        renderUserDashboard(data);
+      }
+    }
+
+    function renderUserDashboard(data) {
+      const u = data.user || {};
+      const ibPct = parseFloat(data.settings?.ib_commission_percent) || 0;
+      const roiPct = parseFloat(data.settings?.daily_roi_percent) || 0;
+      const ibs = data.myReferrals || [];
+      const pkgs = data.myPackages || [];
+      const withdrawals = data.withdrawals || [];
+      const txs = data.transactions || [];
+      const tradingProfit = txs.filter(t => t.type === 'trading_profit').reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+
+      document.getElementById('u-wallet').textContent = '$' + parseFloat(u.main_wallet || 0).toFixed(2);
+      document.getElementById('u-trading-profit').textContent = '$' + tradingProfit.toFixed(2);
+      document.getElementById('u-bonus').textContent = '$' + parseFloat(u.bonus_wallet || 0).toFixed(2);
+      document.getElementById('u-ib-comm').textContent = '$' + parseFloat(data.ibCommissionTotal || 0).toFixed(2);
+      document.getElementById('u-ib-pct').textContent = `${ibPct.toFixed(2)}%`;
+      document.getElementById('u-ib-stat').textContent = String(ibs.length);
+      document.getElementById('u-daily-roi-card').textContent = `${roiPct.toFixed(2)}%`;
+      document.getElementById('u-ref').textContent = u.referral_code || '-';
+      document.getElementById('prof-name').textContent = u.full_name || '-';
+      document.getElementById('prof-email').textContent = u.email || '-';
+      document.getElementById('u-binance-addr').value = u.binance_address || '';
+
+      document.getElementById('pkg-select').innerHTML = (data.packages || []).map(p =>
+        `<option value="${p.id}">${p.name} - $${parseFloat(p.amount).toFixed(2)}</option>`
+      ).join('');
+
+      const pkgHtml = pkgs.length ? pkgs.map(p =>
+        `<div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between">
+          <span><strong>${p.package_name}</strong> — $${parseFloat(p.invested_amount).toFixed(2)} (TXID: ${p.txid || '-'})</span>
+          <span class="uppercase text-xs font-bold text-emerald-400">${p.status}</span>
+        </div>`
+      ).join('') : '<div class="text-slate-500">No deposits yet</div>';
+      document.getElementById('overview-packages-list').innerHTML = pkgHtml;
+      document.getElementById('my-packages-list').innerHTML = pkgHtml;
+      document.getElementById('my-deposit-history').innerHTML = pkgHtml;
+
+      const wHtml = withdrawals.length ? withdrawals.map(w =>
+        `<div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between">
+          <span>$${parseFloat(w.amount).toFixed(2)} (Net: $${parseFloat(w.net_amount || w.amount).toFixed(2)})</span>
+          <span class="uppercase text-xs font-bold text-amber-400">${w.status}</span>
+        </div>`
+      ).join('') : '<div class="text-slate-500">No withdrawal history yet</div>';
+      document.getElementById('tab-withdrawal-history').innerHTML = wHtml;
+      document.getElementById('my-withdrawal-history').innerHTML = wHtml;
+
+      document.getElementById('my-ibs-list').innerHTML = ibs.length ? ibs.map(i =>
+        `<div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between">
+          <span>${i.full_name} (${i.email})</span>
+          <span class="text-sky-400 font-bold">$${parseFloat(i.total_invested || 0).toFixed(2)}</span>
+        </div>`
+      ).join('') : '<div class="text-slate-500">No referred IBs yet</div>';
+
+      document.getElementById('overview-tx-list').innerHTML = txs.length ? txs.slice(0, 10).map(t =>
+        `<div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 flex justify-between">
+          <span>${t.description}</span>
+          <span class="font-mono text-emerald-400">$${parseFloat(t.amount).toFixed(2)}</span>
+        </div>`
+      ).join('') : '<div class="text-slate-500">No transactions yet</div>';
+    }
+
+    async function handleInvest(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('package_id', document.getElementById('pkg-select').value);
+      fd.append('txid', document.getElementById('invest-txid').value);
+      const f = document.getElementById('invest-receipt').files[0];
+      if (f) fd.append('receipt', f);
+      const res = await fetch('/api/invest', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      alert(data.message || data.error);
+      initApp();
+    }
+
+    async function saveWallet(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('binance_address', document.getElementById('u-binance-addr').value);
+      fd.append('new_withdrawal_password', document.getElementById('u-new-wp').value);
+      const res = await fetch('/api/user/wallet', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      alert(data.message || data.error);
+      initApp();
+    }
+
+    async function handleWithdraw(e) {
+      e.preventDefault();
+      const body = { amount: document.getElementById('withdraw-amount').value, withdrawal_password: document.getElementById('withdraw-pw-input').value };
+      const res = await fetch('/api/withdraw', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+      const data = await res.json();
+      alert(data.message || data.error);
+      initApp();
+    }
+
+    async function loadAdminData() {
+      const res = await fetch('/api/admin/data', { headers: { Authorization: 'Bearer ' + token } });
+      const data = await res.json();
+      document.getElementById('adm-roi').value = data.settings?.daily_roi_percent ?? 0.5;
+      document.getElementById('adm-ib').value = data.settings?.ib_commission_percent ?? 0.5;
+      document.getElementById('adm-wfee').value = data.settings?.withdrawal_fee_percent ?? 2;
+      document.getElementById('adm-regbonus').value = data.settings?.register_free_bonus ?? 25;
+      document.getElementById('adm-wallet').value = data.settings?.admin_binance_address || '';
+
+      document.getElementById('adm-deposits').innerHTML = (data.pendingDeposits || []).map(d =>
+        `<div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+          <span>${d.full_name} — ${d.package_name} ($${parseFloat(d.invested_amount).toFixed(2)})</span>
+          <div class="flex gap-2">
+            <button onclick="handleDep(${d.id},'approve')" class="bg-emerald-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Approve</button>
+            <button onclick="handleDep(${d.id},'reject')" class="bg-red-600 text-white font-bold px-2 py-1 rounded text-xs">Reject</button>
+          </div>
+        </div>`
+      ).join('') || '<div class="text-slate-500">No pending deposits</div>';
+
+      document.getElementById('adm-withdrawals').innerHTML = (data.pendingWithdrawals || []).map(w =>
+        `<div class="bg-slate-800 p-3 rounded flex justify-between items-center">
+          <span>${w.full_name} — $${parseFloat(w.amount).toFixed(2)}</span>
+          <div class="flex gap-2">
+            <button onclick="handleW(${w.id},'paid')" class="bg-emerald-500 text-slate-950 font-bold px-2 py-1 rounded text-xs">Paid</button>
+            <button onclick="handleW(${w.id},'reject')" class="bg-red-600 text-white font-bold px-2 py-1 rounded text-xs">Reject</button>
+          </div>
+        </div>`
+      ).join('') || '<div class="text-slate-500">No pending withdrawals</div>';
+    }
+
+    async function handleDep(id, action) {
+      await fetch(`/api/admin/deposit/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action }) });
+      loadAdminData();
+    }
+    async function handleW(id, action) {
+      await fetch(`/api/admin/withdraw/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ action }) });
+      loadAdminData();
+    }
+    async function runAdminRoi() {
+      const res = await fetch('/api/admin/run-roi', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      const data = await res.json();
+      alert(data.message || data.error);
+    }
+    async function saveAdminSettings(e) {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('daily_roi_percent', document.getElementById('adm-roi').value);
+      fd.append('ib_commission_percent', document.getElementById('adm-ib').value);
+      fd.append('withdrawal_fee_percent', document.getElementById('adm-wfee').value);
+      fd.append('register_free_bonus', document.getElementById('adm-regbonus').value);
+      fd.append('admin_binance_address', document.getElementById('adm-wallet').value);
+      const res = await fetch('/api/admin/settings', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const data = await res.json();
+      alert(data.message || data.error);
+      loadAdminData();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
