@@ -5,7 +5,49 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
+const jwt = require('jsonwebtoken');app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res) => {
+  await ensureDB();
+  try {
+    const { binance_uid, binance_pay_id, wallet_address, network } = req.body || {};
+    const qrPath = req.file ? '/uploads/' + req.file.filename : undefined;
+
+    const [existing] = await pool.query('SELECT id, qr_image FROM user_wallets WHERE user_id = ?', [req.user.id]);
+    if (existing.length > 0) {
+      const finalQr = qrPath !== undefined ? qrPath : existing[0].qr_image;
+      await pool.query(
+        'UPDATE user_wallets SET binance_uid = ?, binance_pay_id = ?, wallet_address = ?, network = ?, qr_image = ? WHERE user_id = ?',
+        [binance_uid || '', binance_pay_id || '', wallet_address || '', network || 'BEP20', finalQr || '', req.user.id]
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO user_wallets (user_id, binance_uid, binance_pay_id, wallet_address, network, qr_image) VALUES (?, ?, ?, ?, ?, ?)',
+        [req.user.id, binance_uid || '', binance_pay_id || '', wallet_address || '', network || 'BEP20', qrPath || '']
+      );
+    }
+
+    const [rows] = await pool.query('SELECT * FROM user_wallets WHERE user_id = ?', [req.user.id]);
+    return res.json({ message: 'Wallet saved successfully!', wallet: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: err.message || 'Server error' });
+});
+
+async function startServer() {
+  await ensureDB();
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`ApexTradeCapital server running on port ${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
 const mysql = require('mysql2/promise');
 
 const app = express();
