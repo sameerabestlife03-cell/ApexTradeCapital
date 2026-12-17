@@ -145,7 +145,6 @@ async function safeQuery(sql, params = []) {
   }
 }
 
-// Helper: Check if a user has at least one active package
 async function hasActivePackage(userId) {
   const rows = await safeQuery(
     "SELECT COUNT(*) AS cnt FROM user_packages WHERE user_id = ? AND status = 'active'",
@@ -154,7 +153,6 @@ async function hasActivePackage(userId) {
   return Number(rows[0]?.cnt || 0) > 0;
 }
 
-// Helper: Enforce 200% (or max_earning_limit) across ROI + IB + Bonus for a user's packages
 async function syncUserCapAndExpiry(userId) {
   const pkgs = await safeQuery(
     "SELECT * FROM user_packages WHERE user_id = ? AND status IN ('active','expired') ORDER BY id ASC",
@@ -506,7 +504,6 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
   res.json({ message: 'Withdrawal updated' });
 });
 
-// ADMIN RUN ROI (Only active packages get ROI, and IB is paid ONLY if upline has at least 1 active package)
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   await ensureDB();
   const sRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
@@ -518,7 +515,6 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   const touchedUsers = new Set();
 
   for (const p of activePkgs) {
-    // Re-check if still active (in case an earlier package in same loop expired it)
     const freshPkg = await safeQuery('SELECT * FROM user_packages WHERE id = ?', [p.id]);
     if (!freshPkg.length || freshPkg[0].status !== 'active') continue;
 
@@ -535,7 +531,6 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
 
     await syncUserCapAndExpiry(p.user_id);
 
-    // IB commission ONLY when upline has at least one ACTIVE package
     const u = await safeQuery('SELECT referred_by FROM users WHERE id = ?', [p.user_id]);
     const uplineId = u[0]?.referred_by;
     if (uplineId && ibPct > 0) {
@@ -560,6 +555,27 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   }
 
   res.json({ message: `Daily ROI (${roiPct}%) processed & 200% caps updated!` });
+});
+
+app.post('/api/admin/update-email/:id', auth, adminOnly, async (req, res) => {
+  await ensureDB();
+  try {
+    const cleanEmail = String(req.body.new_email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return res.status(400).json({ error: 'Valid new email is required' });
+    }
+    const dup = await safeQuery(
+      'SELECT id FROM users WHERE LOWER(TRIM(email)) = ? AND id <> ?',
+      [cleanEmail, req.params.id]
+    );
+    if (dup.length > 0) {
+      return res.status(400).json({ error: 'That email is already used by another account' });
+    }
+    await pool.query('UPDATE users SET email = ? WHERE id = ?', [cleanEmail, req.params.id]);
+    res.json({ message: 'User email updated successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/settings', auth, adminOnly, upload.single('admin_binance_qr'), async (req, res) => {
