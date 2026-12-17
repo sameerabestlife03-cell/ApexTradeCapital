@@ -69,7 +69,7 @@
             <div id="u-trading-profit" class="text-2xl font-extrabold text-teal-400 mt-1">$0.00</div>
           </div>
           <div class="bg-slate-900 p-5 rounded-2xl border border-fuchsia-500/20 min-w-0">
-            <div class="text-[11px] uppercase text-slate-400">Bonus Wallet (2X Cap)</div>
+            <div class="text-[11px] uppercase text-slate-400">Bonus Wallet (200% Cap)</div>
             <div id="u-bonus" class="text-2xl font-extrabold text-fuchsia-400 mt-1">$0.00</div>
           </div>
           <div class="bg-slate-900 p-5 rounded-2xl border border-sky-500/20 min-w-0">
@@ -94,7 +94,10 @@
 
         <section id="sec-overview" class="user-section space-y-4">
           <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
-            <h2 class="font-bold text-white mb-3">Active Packages & Expiry Progress</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 class="font-bold text-white">Packages & 200% Cap Progress (ROI + IB + Bonus)</h2>
+              <span id="ib-active-status-pill" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300">Checking IB Status...</span>
+            </div>
             <div id="overview-packages-list" class="space-y-3 text-sm"></div>
           </div>
           <div class="bg-slate-900 p-6 rounded-2xl border border-slate-800">
@@ -118,7 +121,7 @@
         </section>
 
         <section id="sec-packages" class="user-section hidden bg-slate-900 p-6 rounded-2xl border border-slate-800">
-          <h2 class="font-bold text-white mb-3">My Deposits & Expiry</h2>
+          <h2 class="font-bold text-white mb-3">My Deposits & 200% Expiry</h2>
           <div id="my-packages-list" class="space-y-3 text-sm"></div>
         </section>
 
@@ -275,21 +278,32 @@
       }
     }
 
-    function buildPackageCardsHtml(myPkgs, dailyRoiPct, totalBonusWallet = 0) {
+    function buildPackageCardsHtml(myPkgs, dailyRoiPct, totalCountedTowardCap, tradingProfit, ibComm, bonusWallet) {
       if (!myPkgs.length) return '<div class="text-slate-500">No deposits/packages yet</div>';
-      const activeCount = myPkgs.filter(p => String(p.status).toLowerCase() === 'active').length || 1;
-      const bonusPerPkg = totalBonusWallet / activeCount;
+      const trackedPkgs = myPkgs.filter(p => ['active', 'expired'].includes(String(p.status).toLowerCase()));
+      const totalCap = trackedPkgs.reduce((s, p) => {
+        const inv = parseFloat(p.invested_amount || 0);
+        const lim = parseFloat(p.max_earning_limit || inv * 2);
+        return s + (lim > 0 ? lim : inv * 2);
+      }, 0);
+
+      let remaining = Math.max(0, totalCountedTowardCap);
 
       return myPkgs.map(p => {
         const pkgTitle = p.display_package_name || p.package_name || p.name || 'Package';
         const invested = parseFloat(p.invested_amount ?? p.amount) || 0;
-        const rawEarned = parseFloat(p.total_earned) || 0;
-        const isActive = String(p.status).toLowerCase() === 'active';
-        const effectiveEarned = rawEarned + (isActive ? bonusPerPkg : 0);
         const maxLim = parseFloat(p.max_earning_limit) > 0 ? parseFloat(p.max_earning_limit) : invested * 2;
-        const pct = maxLim > 0 ? Math.min(100, Math.max(0, (effectiveEarned / maxLim) * 100)) : 0;
-        const isExpired = String(p.status).toLowerCase() === 'expired' || pct >= 100;
-        const statusText = isExpired ? 'EXPIRED' : String(p.status || 'pending').toUpperCase();
+        const stLower = String(p.status || 'pending').toLowerCase();
+
+        let usedOnThisPkg = 0;
+        if (stLower === 'active' || stLower === 'expired') {
+          usedOnThisPkg = Math.min(maxLim, remaining);
+          remaining = Math.max(0, remaining - usedOnThisPkg);
+        }
+
+        const pct = maxLim > 0 ? Math.min(100, Math.max(0, (usedOnThisPkg / maxLim) * 100)) : 0;
+        const isExpired = stLower === 'expired' || (stLower === 'active' && pct >= 100);
+        const statusText = isExpired ? 'INACTIVE / EXPIRED' : stLower.toUpperCase();
         const barColor = isExpired ? 'bg-red-500' : pct >= 75 ? 'bg-amber-400' : 'bg-emerald-400';
 
         return `
@@ -300,17 +314,17 @@
                 <span class="text-xs text-slate-400 ml-1.5">— $${invested.toFixed(2)}</span>
                 <span class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full ml-2">ROI: ${dailyRoiPct.toFixed(2)}%/day</span>
               </div>
-              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase">${statusText}</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${isExpired ? 'bg-red-500/15 text-red-300 border border-red-500/30' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'} uppercase">${statusText}</span>
             </div>
-            <div class="flex justify-between text-xs text-slate-400">
-              <span>Earned + Bonus: <strong class="text-emerald-300">$${effectiveEarned.toFixed(2)}</strong> / Max 2X Cap: <strong class="text-amber-300">$${maxLim.toFixed(2)}</strong></span>
+            <div class="flex flex-wrap justify-between gap-2 text-xs text-slate-400">
+              <span>200% Cap Used (ROI $${tradingProfit.toFixed(2)} + IB $${ibComm.toFixed(2)} + Bonus $${bonusWallet.toFixed(2)}): <strong class="text-emerald-300">$${usedOnThisPkg.toFixed(2)}</strong> / Max 200%: <strong class="text-amber-300">$${maxLim.toFixed(2)}</strong></span>
               <span class="font-mono font-bold text-slate-200">${pct.toFixed(1)}%</span>
             </div>
             <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
               <div class="h-full ${barColor} transition-all duration-300" style="width: ${pct.toFixed(1)}%"></div>
             </div>
           </div>`;
-      }).join('');
+      }).join('') + (totalCap > 0 ? `<div class="text-[11px] text-slate-500">Total 200% Cap Across Active/Expired Packages: $${totalCap.toFixed(2)}</div>` : '');
     }
 
     function renderUserDashboard(data) {
@@ -322,12 +336,15 @@
       const pkgs = data.myPackages || [];
       const withdrawals = data.withdrawals || [];
       const txs = data.transactions || [];
+
       const tradingProfit = txs.filter(t => t.type === 'trading_profit').reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+      const ibComm = parseFloat(data.ibCommissionTotal || 0);
+      const totalCountedTowardCap = tradingProfit + ibComm + bonusWallet;
 
       document.getElementById('u-wallet').textContent = '$' + parseFloat(u.main_wallet || 0).toFixed(2);
       document.getElementById('u-trading-profit').textContent = '$' + tradingProfit.toFixed(2);
       document.getElementById('u-bonus').textContent = '$' + bonusWallet.toFixed(2);
-      document.getElementById('u-ib-comm').textContent = '$' + parseFloat(data.ibCommissionTotal || 0).toFixed(2);
+      document.getElementById('u-ib-comm').textContent = '$' + ibComm.toFixed(2);
       document.getElementById('u-ib-pct').textContent = `${ibPct.toFixed(2)}%`;
       document.getElementById('u-ib-stat').textContent = String(ibs.length);
       document.getElementById('u-daily-roi-card').textContent = `${roiPct.toFixed(2)}%`;
@@ -337,11 +354,20 @@
       document.getElementById('u-binance-addr').value = u.binance_address || '';
       document.getElementById('admin-wallet-display').textContent = data.settings?.admin_binance_address || '-';
 
+      const ibPill = document.getElementById('ib-active-status-pill');
+      if (data.hasActivePackage) {
+        ibPill.textContent = 'IB Earning: ACTIVE (Package Active)';
+        ibPill.className = 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      } else {
+        ibPill.textContent = 'IB Earning: PAUSED (No Active Package)';
+        ibPill.className = 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30';
+      }
+
       document.getElementById('pkg-select').innerHTML = (data.packages || []).map(p =>
         `<option value="${p.id}">${p.name} - $${parseFloat(p.amount).toFixed(2)}</option>`
       ).join('');
 
-      const pkgHtml = buildPackageCardsHtml(pkgs, roiPct, bonusWallet);
+      const pkgHtml = buildPackageCardsHtml(pkgs, roiPct, totalCountedTowardCap, tradingProfit, ibComm, bonusWallet);
       document.getElementById('overview-packages-list').innerHTML = pkgHtml;
       document.getElementById('my-packages-list').innerHTML = pkgHtml;
 
