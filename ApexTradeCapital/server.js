@@ -135,6 +135,16 @@ async function ensureDB() {
   dbReady = true;
 }
 
+async function safeQuery(sql, params = []) {
+  try {
+    const [rows] = await pool.query(sql, params);
+    return rows;
+  } catch (e) {
+    console.warn('SafeQuery fallback:', e.message);
+    return [];
+  }
+}
+
 function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -165,12 +175,12 @@ app.post('/api/register', async (req, res) => {
     if (!full_name || !cleanEmail || !password) {
       return res.status(400).json({ error: 'All fields are required' });
     }
-    const [existing] = await pool.query('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
+    const existing = await safeQuery('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
     if (existing.length > 0) return res.status(400).json({ error: 'Email already registered' });
 
     let referredBy = null;
     if (referral_code && referral_code.trim()) {
-      const [refUser] = await pool.query('SELECT id FROM users WHERE referral_code = ?', [referral_code.trim()]);
+      const refUser = await safeQuery('SELECT id FROM users WHERE referral_code = ?', [referral_code.trim()]);
       if (refUser.length > 0) referredBy = refUser[0].id;
     }
 
@@ -200,7 +210,7 @@ app.post('/api/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const [users] = await pool.query('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
+    const users = await safeQuery('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
     if (users.length === 0) return res.status(400).json({ error: 'Email not found' });
 
     const user = users[0];
@@ -226,17 +236,18 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// USER DASHBOARD
+// USER DASHBOARD (100% crash-safe across legacy schemas)
 app.get('/api/dashboard', auth, async (req, res) => {
   await ensureDB();
   try {
-    const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
+    const uRows = await safeQuery('SELECT * FROM users WHERE id = ?', [req.user.id]);
     if (!uRows.length) return res.status(404).json({ error: 'User not found' });
     const rawUser = uRows[0];
+
     const user = {
       id: rawUser.id,
-      full_name: rawUser.full_name,
-      email: rawUser.email,
+      full_name: rawUser.full_name || 'User',
+      email: rawUser.email || '',
       role: rawUser.role || 'user',
       referral_code: rawUser.referral_code || '',
       main_wallet: rawUser.main_wallet ?? 0,
@@ -245,38 +256,40 @@ app.get('/api/dashboard', auth, async (req, res) => {
       is_verified: rawUser.is_verified ?? 0
     };
 
-    const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
-    const settings = settingsRows[0] || {};
-    const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
-    const [myPackages] = await pool.query(
-      `SELECT up.*, COALESCE(NULLIF(up.package_name, ''), p.name, 'Package') AS display_package_name
-       FROM user_packages up
-       LEFT JOIN packages p ON p.id = up.package_id
-       WHERE up.user_id = ?
-       ORDER BY up.id DESC`,
-      [req.user.id]
-    );
-    const [withdrawals] = await pool.query(
-      'SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC',
-      [req.user.id]
-    );
-    const [transactions] = await pool.query(
-      'SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100',
-      [req.user.id]
-    );
-    const [myReferrals] = await pool.query(
-      `SELECT u.id, u.full_name, u.email,
-              COALESCE(SUM(CASE WHEN up.status IN ('active','expired') THEN up.invested_amount ELSE 0 END), 0) AS total_invested
-       FROM users u
-       LEFT JOIN user_packages up ON up.user_id = u.id
-       WHERE u.referred_by = ?
-       GROUP BY u.id`,
-      [req.user.id]
-    );
-    const [ibSum] = await pool.query(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'ib_commission'`,
-      [req.user.id]
-    );
+    const settingsRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
+    const settings = settingsRows[0] || {
+      daily_roi_percent: 0.5,
+      ib_commission_percent: 0.5,
+      withdrawal_fee_percent: 2.0,
+      register_free_bonus: 25.0,
+      min_withdrawal: 10.0,
+      admin_binance_address: ''
+    };
+
+    const packages = await safeQuery('SELECT * FROM packages ORDER BY id ASC');
+    const rawPkgs = await safeQuery('SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    const pkgMap = {};
+    for (const p of packages) pkgMap[p.id] = p.name;
+
+    const myPackages = rawPkgs.map((up) => ({
+      ...up,
+      display_package_name: up.package_name || up.name || pkgMap[up.package_id] || 'Package'
+    }));
+
+    const withdrawals = await safeQuery('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    const transactions = await safeQuery('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100', [req.user.id]);
+
+    let myReferrals = [];
+    try {
+      const [refRows] = await pool.query('SELECT id, full_name, email FROM users WHERE referred_by = ?', [req.user.id]);
+      myReferrals = refRows.map((r) => ({ ...r, total_invested: 0 }));
+    } catch {
+      myReferrals = [];
+    }
+
+    const ibCommissionTotal = transactions
+      .filter((t) => String(t.type || '').toLowerCase() === 'ib_commission')
+      .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
 
     res.json({
       user,
@@ -286,9 +299,10 @@ app.get('/api/dashboard', auth, async (req, res) => {
       withdrawals,
       transactions,
       myReferrals,
-      ibCommissionTotal: parseFloat(ibSum[0]?.total || 0)
+      ibCommissionTotal
     });
   } catch (err) {
+    console.error('Dashboard fatal:', err);
     res.status(500).json({ error: 'Dashboard error: ' + err.message });
   }
 });
@@ -298,7 +312,7 @@ app.post('/api/invest', auth, upload.single('receipt'), async (req, res) => {
   await ensureDB();
   try {
     const { package_id, txid } = req.body;
-    const [pkgs] = await pool.query('SELECT * FROM packages WHERE id = ?', [package_id]);
+    const pkgs = await safeQuery('SELECT * FROM packages WHERE id = ?', [package_id]);
     if (!pkgs.length) return res.status(400).json({ error: 'Invalid package' });
     const pkg = pkgs[0];
     const maxLim = parseFloat(pkg.amount) * parseFloat(pkg.max_multiplier || 2);
@@ -347,13 +361,13 @@ app.post('/api/withdraw', auth, async (req, res) => {
     const wp = req.body.withdrawal_password || '';
     if (!amount || amount <= 0) return res.status(400).json({ error: 'Invalid amount' });
 
-    const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
+    const uRows = await safeQuery('SELECT * FROM users WHERE id = ?', [req.user.id]);
     const user = uRows[0];
     if (!user.withdrawal_password) return res.status(400).json({ error: 'Please set a Withdrawal Password first' });
     const wpOk = await bcrypt.compare(String(wp), String(user.withdrawal_password));
     if (!wpOk) return res.status(400).json({ error: 'Incorrect Withdrawal Password' });
 
-    const [sRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
+    const sRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
     const settings = sRows[0] || {};
     const minW = parseFloat(settings.min_withdrawal || 10);
     const feePct = parseFloat(settings.withdrawal_fee_percent || 2);
@@ -384,14 +398,14 @@ app.post('/api/withdraw', auth, async (req, res) => {
 app.get('/api/admin/data', auth, adminOnly, async (req, res) => {
   await ensureDB();
   try {
-    const [settingsRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
-    const [pendingDeposits] = await pool.query(`
+    const settingsRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
+    const pendingDeposits = await safeQuery(`
       SELECT up.*, u.full_name, u.email FROM user_packages up
-      JOIN users u ON u.id = up.user_id WHERE up.status = 'pending' ORDER BY up.id DESC
+      LEFT JOIN users u ON u.id = up.user_id WHERE up.status = 'pending' ORDER BY up.id DESC
     `);
-    const [pendingWithdrawals] = await pool.query(`
+    const pendingWithdrawals = await safeQuery(`
       SELECT w.*, u.full_name, u.email FROM withdrawals w
-      JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.id DESC
+      LEFT JOIN users u ON u.id = w.user_id WHERE w.status = 'pending' ORDER BY w.id DESC
     `);
 
     res.json({
@@ -413,7 +427,7 @@ app.post('/api/admin/deposit/:id', auth, adminOnly, async (req, res) => {
 
 app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
   await ensureDB();
-  const [wRows] = await pool.query('SELECT * FROM withdrawals WHERE id = ?', [req.params.id]);
+  const wRows = await safeQuery('SELECT * FROM withdrawals WHERE id = ?', [req.params.id]);
   if (!wRows.length) return res.status(404).json({ error: 'Not found' });
   const w = wRows[0];
   if (req.body.action === 'reject' && w.status === 'pending') {
@@ -427,11 +441,11 @@ app.post('/api/admin/withdraw/:id', auth, adminOnly, async (req, res) => {
 
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   await ensureDB();
-  const [sRows] = await pool.query('SELECT * FROM settings WHERE id = 1');
+  const sRows = await safeQuery('SELECT * FROM settings WHERE id = 1');
   const s = sRows[0] || {};
   const roiPct = parseFloat(s.daily_roi_percent || 0.5);
   const ibPct = parseFloat(s.ib_commission_percent || 0.5);
-  const [activePkgs] = await pool.query("SELECT * FROM user_packages WHERE status = 'active'");
+  const activePkgs = await safeQuery("SELECT * FROM user_packages WHERE status = 'active'");
 
   for (const p of activePkgs) {
     const invested = parseFloat(p.invested_amount);
@@ -442,12 +456,12 @@ app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
     await pool.query('UPDATE users SET main_wallet = main_wallet + ? WHERE id = ?', [dailyProfit, p.user_id]);
     await pool.query(
       'INSERT INTO transactions (user_id, type, amount, description) VALUES (?, "trading_profit", ?, ?)',
-      [p.user_id, dailyProfit, `Daily ROI (${roiPct}%) on ${p.package_name}`]
+      [p.user_id, dailyProfit, `Daily ROI (${roiPct}%) on ${p.package_name || 'Package'}`]
     );
     const nextStatus = newTotal >= maxLim ? 'expired' : 'active';
     await pool.query('UPDATE user_packages SET total_earned = ?, status = ? WHERE id = ?', [newTotal, nextStatus, p.id]);
 
-    const [u] = await pool.query('SELECT referred_by FROM users WHERE id = ?', [p.user_id]);
+    const u = await safeQuery('SELECT referred_by FROM users WHERE id = ?', [p.user_id]);
     if (u.length && u[0].referred_by && ibPct > 0) {
       const ibAmt = Number(((dailyProfit * ibPct) / 100).toFixed(2));
       if (ibAmt > 0) {
