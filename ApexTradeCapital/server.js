@@ -189,7 +189,7 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// LOGIN (supports bcrypt hash or plain text fallback if legacy)
+// LOGIN
 app.post('/api/login', async (req, res) => {
   await ensureDB();
   try {
@@ -222,7 +222,6 @@ app.post('/api/login', async (req, res) => {
       user: { id: user.id, full_name: user.full_name, email: user.email, role: user.role || 'user' }
     });
   } catch (err) {
-    console.error('Login error:', err);
     res.status(500).json({ error: 'Server login error: ' + err.message });
   }
 });
@@ -250,7 +249,11 @@ app.get('/api/dashboard', auth, async (req, res) => {
     const settings = settingsRows[0] || {};
     const [packages] = await pool.query('SELECT * FROM packages ORDER BY amount ASC');
     const [myPackages] = await pool.query(
-      'SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC',
+      `SELECT up.*, COALESCE(NULLIF(up.package_name, ''), p.name, 'Package') AS display_package_name
+       FROM user_packages up
+       LEFT JOIN packages p ON p.id = up.package_id
+       WHERE up.user_id = ?
+       ORDER BY up.id DESC`,
       [req.user.id]
     );
     const [withdrawals] = await pool.query(
@@ -286,7 +289,6 @@ app.get('/api/dashboard', auth, async (req, res) => {
       ibCommissionTotal: parseFloat(ibSum[0]?.total || 0)
     });
   } catch (err) {
-    console.error('Dashboard error:', err);
     res.status(500).json({ error: 'Dashboard error: ' + err.message });
   }
 });
@@ -320,6 +322,10 @@ app.post('/api/user/wallet', auth, upload.single('binance_qr'), async (req, res)
     const { binance_address, new_withdrawal_password } = req.body;
     const fields = ['binance_address = ?'];
     const params = [binance_address || ''];
+    if (req.file) {
+      fields.push('binance_qr = ?');
+      params.push('/uploads/' + req.file.filename);
+    }
     if (new_withdrawal_password && new_withdrawal_password.trim().length >= 4) {
       const wpHash = await bcrypt.hash(new_withdrawal_password.trim(), 10);
       fields.push('withdrawal_password = ?');
