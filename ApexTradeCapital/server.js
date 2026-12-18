@@ -81,12 +81,14 @@ async function initDB() {
           id INT PRIMARY KEY,
           daily_roi_rate DECIMAL(6,3) NOT NULL DEFAULT 0.500,
           ib_daily_rate DECIMAL(6,3) NOT NULL DEFAULT 0.500,
+          reg_fee_amount DECIMAL(10,2) NOT NULL DEFAULT 10.00,
+          withdraw_fee_pct DECIMAL(6,2) NOT NULL DEFAULT 5.00,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
       `);
       await conn.query(`
-        INSERT IGNORE INTO platform_settings (id, daily_roi_rate, ib_daily_rate)
-        VALUES (1, 0.500, 0.500)
+        INSERT IGNORE INTO platform_settings (id, daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct)
+        VALUES (1, 0.500, 0.500, 10.00, 5.00)
       `);
 
       await conn.query(`
@@ -144,6 +146,10 @@ async function initDB() {
         )
       `);
 
+      await ensureColumn(conn, 'user_packages', 'earned_amount', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+      await ensureColumn(conn, 'user_packages', 'max_earning_limit', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+      await ensureColumn(conn, 'user_packages', 'package_name', "VARCHAR(100) NOT NULL DEFAULT 'Investment Package'");
+
       await conn.query(`
         CREATE TABLE IF NOT EXISTS user_wallets (
           id INT AUTO_INCREMENT PRIMARY KEY,
@@ -189,10 +195,10 @@ async function initDB() {
       if (Number(pkgCount[0].cnt) === 0) {
         await conn.query(`
           INSERT INTO packages (name, amount, daily_rate, max_multiplier, reg_fee, description) VALUES
-          ('Starter Plan', 100.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
-          ('Growth Plan', 500.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
-          ('Pro Capital', 1000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
-          ('VIP Whale', 5000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap')
+          ('Starter Plan', 100.00, 0.0050, 2.00, 10.00, '0.50% daily ROI up to 200% cap'),
+          ('Growth Plan', 500.00, 0.0050, 2.00, 10.00, '0.50% daily ROI up to 200% cap'),
+          ('Pro Capital', 1000.00, 0.0050, 2.00, 10.00, '0.50% daily ROI up to 200% cap'),
+          ('VIP Whale', 5000.00, 0.0050, 2.00, 10.00, '0.50% daily ROI up to 200% cap')
         `);
       }
 
@@ -249,11 +255,15 @@ function adminOnly(req, res, next) {
 }
 
 async function getRates(conn) {
-  const [rows] = await conn.query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
-  const r = rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 };
+  const [rows] = await conn.query(
+    `SELECT daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct FROM platform_settings WHERE id = 1`
+  );
+  const r = rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5, reg_fee_amount: 10, withdraw_fee_pct: 5 };
   return {
     dailyRoiPct: Number(r.daily_roi_rate ?? 0.5),
-    ibDailyPct: Number(r.ib_daily_rate ?? 0.5)
+    ibDailyPct: Number(r.ib_daily_rate ?? 0.5),
+    regFeeAmount: Number(r.reg_fee_amount ?? 10),
+    withdrawFeePct: Number(r.withdraw_fee_pct ?? 5)
   };
 }
 
@@ -270,7 +280,7 @@ async function runDailyROI() {
       SELECT up.*, u.referred_by
       FROM user_packages up
       JOIN users u ON u.id = up.user_id
-      WHERE up.status = 'active' AND up.earned_amount < up.max_earning_limit
+      WHERE up.status = 'active' AND COALESCE(up.earned_amount, 0) < COALESCE(up.max_earning_limit, up.invested_amount * 2)
     `);
 
     for (const pkg of activePkgs) {
@@ -334,8 +344,10 @@ app.get('/api/health', async (req, res) => {
 
 app.get('/api/settings', async (req, res) => {
   try {
-    const rows = await query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
-    res.json(rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 });
+    const rows = await query(
+      `SELECT daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct FROM platform_settings WHERE id = 1`
+    );
+    res.json(rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5, reg_fee_amount: 10, withdraw_fee_pct: 5 });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -345,11 +357,18 @@ app.post('/api/admin/settings', auth, adminOnly, async (req, res) => {
   try {
     const dailyRoiRate = Number(req.body?.daily_roi_rate);
     const ibDailyRate = Number(req.body?.ib_daily_rate);
-    if (Number.isNaN(dailyRoiRate) || dailyRoiRate < 0 || Number.isNaN(ibDailyRate) || ibDailyRate < 0) {
-      return res.status(400).json({ error: 'Invalid rate values' });
+    const regFeeAmount = Number(req.body?.reg_fee_amount ?? 10);
+    const withdrawFeePct = Number(req.body?.withdraw_fee_pct ?? 5);
+    if ([dailyRoiRate, ibDailyRate, regFeeAmount, withdrawFeePct].some((n) => Number.isNaN(n) || n < 0)) {
+      return res.status(400).json({ error: 'Invalid settings values' });
     }
-    await query(`UPDATE platform_settings SET daily_roi_rate = ?, ib_daily_rate = ? WHERE id = 1`, [dailyRoiRate, ibDailyRate]);
-    res.json({ message: 'Rates updated!', daily_roi_rate: dailyRoiRate, ib_daily_rate: ibDailyRate });
+    await query(
+      `UPDATE platform_settings
+       SET daily_roi_rate = ?, ib_daily_rate = ?, reg_fee_amount = ?, withdraw_fee_pct = ?
+       WHERE id = 1`,
+      [dailyRoiRate, ibDailyRate, regFeeAmount, withdrawFeePct]
+    );
+    res.json({ message: 'Settings updated!' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -372,7 +391,7 @@ async function handleRegister(req, res) {
       if (refRows.length) referredBy = refRows[0].id;
     }
 
-    const refCode = 'APEX' + Math.random().toString(36).substring(2, 7).toUpperCase();
+    const refCode = 'ATC' + Math.floor(100000 + Math.random() * 900000);
     const hash = await bcrypt.hash(String(password), 10);
     const ins = await query(
       `INSERT INTO users (full_name, email, password_hash, role, referral_code, referred_by)
@@ -431,14 +450,30 @@ app.get('/api/packages', async (req, res) => {
 async function handleDashboard(req, res) {
   try {
     const users = await query(
-      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, bonus_balance, ib_balance, total_earned, reg_fee_paid
+      `SELECT id, full_name, email, role, referral_code, referred_by,
+              COALESCE(wallet_balance, 0) AS wallet_balance,
+              COALESCE(bonus_balance, 0) AS bonus_balance,
+              COALESCE(ib_balance, 0) AS ib_balance,
+              COALESCE(total_earned, 0) AS total_earned,
+              COALESCE(reg_fee_paid, 0) AS reg_fee_paid
        FROM users WHERE id = ?`,
       [req.user.id]
     );
     if (!users.length) return res.status(404).json({ error: 'User not found' });
 
-    const settings = await query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
-    const packages = await query(`SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC`, [req.user.id]);
+    const settings = await query(
+      `SELECT daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct FROM platform_settings WHERE id = 1`
+    );
+    const packages = await query(
+      `SELECT id, user_id, package_id,
+              COALESCE(NULLIF(package_name, ''), CONCAT('Package #', package_id)) AS package_name,
+              COALESCE(invested_amount, 0) AS invested_amount,
+              COALESCE(earned_amount, 0) AS earned_amount,
+              COALESCE(NULLIF(max_earning_limit, 0), invested_amount * 2) AS max_earning_limit,
+              txid, receipt_image, status, created_at, approved_at
+       FROM user_packages WHERE user_id = ? ORDER BY id DESC`,
+      [req.user.id]
+    );
     const wallets = await query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
     const withdrawals = await query(`SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC`, [req.user.id]);
     const commissions = await query(`SELECT * FROM ib_commissions WHERE ib_user_id = ? ORDER BY id DESC`, [req.user.id]);
@@ -446,7 +481,7 @@ async function handleDashboard(req, res) {
 
     res.json({
       user: users[0],
-      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 },
+      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5, reg_fee_amount: 10, withdraw_fee_pct: 5 },
       packages,
       wallet: wallets[0] || null,
       withdrawals,
@@ -479,9 +514,9 @@ async function handleInvest(req, res) {
 
     await query(
       `INSERT INTO user_packages
-        (user_id, package_id, package_name, invested_amount, max_earning_limit, txid, receipt_image, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.id, pkgId, pkgName, invested, maxLim, String(txid || ''), receiptPath, 'pending']
+        (user_id, package_id, package_name, invested_amount, earned_amount, max_earning_limit, txid, receipt_image, status)
+       VALUES (?, ?, ?, ?, 0.00, ?, ?, ?, 'pending')`,
+      [req.user.id, pkgId, pkgName, invested, maxLim, String(txid || ''), receiptPath]
     );
     res.json({ message: 'Deposit submitted! Waiting for admin approval.' });
   } catch (err) {
@@ -538,19 +573,20 @@ async function handleWithdraw(req, res) {
       return res.status(400).json({ error: 'Enter a valid withdrawal amount' });
     }
 
+    const { withdrawFeePct } = await getRates(conn);
     const [users] = await conn.query(`SELECT * FROM users WHERE id = ? FOR UPDATE`, [req.user.id]);
     if (!users.length) {
       await conn.rollback();
       return res.status(404).json({ error: 'User not found' });
     }
     const user = users[0];
-    const available = source === 'ib' ? Number(user.ib_balance) : Number(user.wallet_balance);
+    const available = source === 'ib' ? Number(user.ib_balance || 0) : Number(user.wallet_balance || 0);
     if (amt > available) {
       await conn.rollback();
       return res.status(400).json({ error: 'Insufficient balance' });
     }
 
-    const fee = Number((amt * 0.05).toFixed(2));
+    const fee = Number((amt * (withdrawFeePct / 100)).toFixed(2));
     const net = Number((amt - fee).toFixed(2));
     const [wallets] = await conn.query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
     const w = wallets[0] || {};
@@ -564,8 +600,8 @@ async function handleWithdraw(req, res) {
 
     await conn.query(
       `INSERT INTO withdrawals (user_id, source_wallet, amount, fee_amount, net_amount, destination, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.id, source, amt, fee, net, dest, 'pending']
+       VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+      [req.user.id, source, amt, fee, net, dest]
     );
     await conn.commit();
     res.json({ message: 'Withdrawal request submitted!' });
@@ -582,13 +618,26 @@ app.post('/api/withdraw', auth, handleWithdraw);
 
 app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
   try {
-    const settings = await query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
+    const settings = await query(
+      `SELECT daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct FROM platform_settings WHERE id = 1`
+    );
     const users = await query(
-      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, bonus_balance, ib_balance, total_earned, reg_fee_paid, created_at
+      `SELECT id, full_name, email, role, referral_code, referred_by,
+              COALESCE(wallet_balance, 0) AS wallet_balance,
+              COALESCE(bonus_balance, 0) AS bonus_balance,
+              COALESCE(ib_balance, 0) AS ib_balance,
+              COALESCE(total_earned, 0) AS total_earned,
+              COALESCE(reg_fee_paid, 0) AS reg_fee_paid, created_at
        FROM users WHERE role != 'admin' ORDER BY id DESC`
     );
     const packages = await query(`
-      SELECT up.*, u.full_name, u.email
+      SELECT up.id, up.user_id, up.package_id,
+             COALESCE(NULLIF(up.package_name, ''), CONCAT('Package #', up.package_id)) AS package_name,
+             COALESCE(up.invested_amount, 0) AS invested_amount,
+             COALESCE(up.earned_amount, 0) AS earned_amount,
+             COALESCE(NULLIF(up.max_earning_limit, 0), up.invested_amount * 2) AS max_earning_limit,
+             up.txid, up.receipt_image, up.status, up.created_at, up.approved_at,
+             u.full_name, u.email
       FROM user_packages up
       JOIN users u ON u.id = up.user_id
       ORDER BY up.id DESC
@@ -605,7 +654,7 @@ app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
       JOIN users u ON u.id = uw.user_id
     `);
     res.json({
-      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 },
+      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5, reg_fee_amount: 10, withdraw_fee_pct: 5 },
       users,
       packages,
       withdrawals,
@@ -633,15 +682,13 @@ app.post('/api/admin/wallet-adjust', auth, adminOnly, async (req, res) => {
       await conn.query(`UPDATE users SET wallet_balance = GREATEST(0, wallet_balance - ?) WHERE id = ?`, [amt, uid]);
     } else {
       await conn.query(
-        `UPDATE users
-         SET wallet_balance = wallet_balance + ?, bonus_balance = bonus_balance + ?
-         WHERE id = ?`,
+        `UPDATE users SET wallet_balance = wallet_balance + ?, bonus_balance = bonus_balance + ? WHERE id = ?`,
         [amt, amt, uid]
       );
       await conn.query(
-        `INSERT INTO user_packages (user_id, package_id, package_name, invested_amount, max_earning_limit, txid, status, approved_at)
-         VALUES (?, 0, ?, ?, ?, ?, 'active', NOW())`,
-        [uid, note || 'Admin Bonus', amt, amt * 2, 'BONUS']
+        `INSERT INTO user_packages (user_id, package_id, package_name, invested_amount, earned_amount, max_earning_limit, txid, status, approved_at)
+         VALUES (?, 0, ?, ?, 0.00, ?, 'BONUS', 'active', NOW())`,
+        [uid, note || 'Admin Bonus', amt, amt * 2]
       );
     }
     await conn.commit();
@@ -671,19 +718,22 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
       return res.status(400).json({ error: 'Already processed' });
     }
 
+    const { regFeeAmount } = await getRates(conn);
     const [users] = await conn.query(`SELECT * FROM users WHERE id = ? FOR UPDATE`, [up.user_id]);
     const user = users[0];
 
-    let netInvested = Number(up.invested_amount);
+    let netInvested = Number(up.invested_amount || 0);
     if (!user.reg_fee_paid) {
-      const regFee = Math.min(10, netInvested * 0.1);
-      netInvested = Math.max(0, Number((netInvested - regFee).toFixed(2)));
+      const fee = Math.min(regFeeAmount, netInvested * 0.1);
+      netInvested = Math.max(0, Number((netInvested - fee).toFixed(2)));
       await conn.query(`UPDATE users SET reg_fee_paid = 1 WHERE id = ?`, [user.id]);
     }
 
     const newMaxCap = Number((netInvested * 2).toFixed(2));
     await conn.query(
-      `UPDATE user_packages SET invested_amount = ?, max_earning_limit = ?, status = 'active', approved_at = NOW() WHERE id = ?`,
+      `UPDATE user_packages
+       SET invested_amount = ?, earned_amount = COALESCE(earned_amount, 0), max_earning_limit = ?, status = 'active', approved_at = NOW()
+       WHERE id = ?`,
       [netInvested, newMaxCap, pkgId]
     );
     await conn.commit();
