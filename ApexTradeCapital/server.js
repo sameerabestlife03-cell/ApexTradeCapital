@@ -25,21 +25,15 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || 'apextradecapital_secret_key_2026';
 
-process.on('uncaughtException', (err) => {
-  console.error('UNCAUGHT EXCEPTION:', err);
-});
-process.on('unhandledRejection', (err) => {
-  console.error('UNHANDLED REJECTION:', err);
-});
+process.on('uncaughtException', (err) => console.error('UNCAUGHT:', err));
+process.on('unhandledRejection', (err) => console.error('UNHANDLED:', err));
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
 const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 app.use('/uploads', express.static(uploadDir));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -90,7 +84,6 @@ async function initDB() {
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
       `);
-
       await conn.query(`
         INSERT IGNORE INTO platform_settings (id, daily_roi_rate, ib_daily_rate)
         VALUES (1, 0.500, 0.500)
@@ -106,6 +99,7 @@ async function initDB() {
           referral_code VARCHAR(40) NULL,
           referred_by INT NULL,
           wallet_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+          bonus_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
           ib_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
           total_earned DECIMAL(14,2) NOT NULL DEFAULT 0.00,
           reg_fee_paid TINYINT(1) NOT NULL DEFAULT 0,
@@ -116,6 +110,7 @@ async function initDB() {
       await ensureColumn(conn, 'users', 'referral_code', 'VARCHAR(40) NULL');
       await ensureColumn(conn, 'users', 'referred_by', 'INT NULL');
       await ensureColumn(conn, 'users', 'wallet_balance', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
+      await ensureColumn(conn, 'users', 'bonus_balance', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
       await ensureColumn(conn, 'users', 'ib_balance', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
       await ensureColumn(conn, 'users', 'total_earned', 'DECIMAL(14,2) NOT NULL DEFAULT 0.00');
       await ensureColumn(conn, 'users', 'reg_fee_paid', 'TINYINT(1) NOT NULL DEFAULT 0');
@@ -127,7 +122,7 @@ async function initDB() {
           amount DECIMAL(14,2) NOT NULL,
           daily_rate DECIMAL(6,4) NOT NULL DEFAULT 0.0050,
           max_multiplier DECIMAL(6,2) NOT NULL DEFAULT 2.00,
-          reg_fee DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+          reg_fee DECIMAL(14,2) NOT NULL DEFAULT 10.00,
           description VARCHAR(255) DEFAULT ''
         )
       `);
@@ -194,10 +189,10 @@ async function initDB() {
       if (Number(pkgCount[0].cnt) === 0) {
         await conn.query(`
           INSERT INTO packages (name, amount, daily_rate, max_multiplier, reg_fee, description) VALUES
-          ('Starter Plan', 100.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% earning cap'),
-          ('Growth Plan', 500.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% earning cap'),
-          ('Pro Capital', 1000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% earning cap'),
-          ('VIP Whale', 5000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% earning cap')
+          ('Starter Plan', 100.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
+          ('Growth Plan', 500.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
+          ('Pro Capital', 1000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap'),
+          ('VIP Whale', 5000.00, 0.0050, 2.00, 10.00, 'Daily ROI up to 200% cap')
         `);
       }
 
@@ -209,13 +204,11 @@ async function initDB() {
         await conn.query(
           `INSERT INTO users (full_name, email, password_hash, role, referral_code, reg_fee_paid)
            VALUES (?, ?, ?, ?, ?, 1)`,
-          ['Apex Admin', adminEmail, hash, 'admin', 'APEXADMIN']
+          ['nuwan sameera', adminEmail, hash, 'admin', 'APEXADMIN']
         );
       } else {
         await conn.query(
-          `UPDATE users
-           SET role = 'admin', referral_code = COALESCE(referral_code, 'APEXADMIN'), reg_fee_paid = 1
-           WHERE email = ?`,
+          `UPDATE users SET role = 'admin', referral_code = COALESCE(referral_code, 'APEXADMIN'), reg_fee_paid = 1 WHERE email = ?`,
           [adminEmail]
         );
       }
@@ -255,26 +248,6 @@ function adminOnly(req, res, next) {
   next();
 }
 
-async function sendEmail(to, subject, html) {
-  if (!nodemailer || !process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return;
-  try {
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT || 587) === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-    });
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to,
-      subject,
-      html
-    });
-  } catch (e) {
-    console.error('Mail error:', e.message);
-  }
-}
-
 async function getRates(conn) {
   const [rows] = await conn.query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
   const r = rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 };
@@ -305,7 +278,6 @@ async function runDailyROI() {
       const earned = Number(pkg.earned_amount || 0);
       const cap = Number(pkg.max_earning_limit || invested * 2);
       const rem = Math.max(0, cap - earned);
-
       if (rem <= 0) {
         await conn.query(`UPDATE user_packages SET status = 'completed' WHERE id = ?`, [pkg.id]);
         continue;
@@ -333,15 +305,13 @@ async function runDailyROI() {
             [ibGain, ibGain, pkg.referred_by]
           );
           await conn.query(
-            `INSERT INTO ib_commissions
-              (ib_user_id, from_user_id, package_id, invested_amount, commission_amount, rate)
+            `INSERT INTO ib_commissions (ib_user_id, from_user_id, package_id, invested_amount, commission_amount, rate)
              VALUES (?, ?, ?, ?, ?, ?)`,
             [pkg.referred_by, pkg.user_id, pkg.id, invested, ibGain, ibFactor]
           );
         }
       }
     }
-
     await conn.commit();
   } catch (err) {
     await conn.rollback();
@@ -351,11 +321,7 @@ async function runDailyROI() {
   }
 }
 
-if (cron) {
-  cron.schedule('0 0 * * *', () => {
-    runDailyROI().catch(console.error);
-  });
-}
+if (cron) cron.schedule('0 0 * * *', () => runDailyROI().catch(console.error));
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -382,15 +348,8 @@ app.post('/api/admin/settings', auth, adminOnly, async (req, res) => {
     if (Number.isNaN(dailyRoiRate) || dailyRoiRate < 0 || Number.isNaN(ibDailyRate) || ibDailyRate < 0) {
       return res.status(400).json({ error: 'Invalid rate values' });
     }
-    await query(
-      `UPDATE platform_settings SET daily_roi_rate = ?, ib_daily_rate = ? WHERE id = 1`,
-      [dailyRoiRate, ibDailyRate]
-    );
-    res.json({
-      message: 'Rates updated!',
-      daily_roi_rate: dailyRoiRate,
-      ib_daily_rate: ibDailyRate
-    });
+    await query(`UPDATE platform_settings SET daily_roi_rate = ?, ib_daily_rate = ? WHERE id = 1`, [dailyRoiRate, ibDailyRate]);
+    res.json({ message: 'Rates updated!', daily_roi_rate: dailyRoiRate, ib_daily_rate: ibDailyRate });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -398,7 +357,8 @@ app.post('/api/admin/settings', auth, adminOnly, async (req, res) => {
 
 async function handleRegister(req, res) {
   try {
-    const { full_name, email, password, ref_code } = req.body || {};
+    const { full_name, email, password, ref_code, referral_code } = req.body || {};
+    const refInput = ref_code || referral_code || '';
     if (!full_name || !email || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required' });
     }
@@ -407,8 +367,8 @@ async function handleRegister(req, res) {
     if (exists.length) return res.status(400).json({ error: 'Email already registered' });
 
     let referredBy = null;
-    if (ref_code) {
-      const refRows = await query(`SELECT id FROM users WHERE referral_code = ?`, [String(ref_code).trim().toUpperCase()]);
+    if (refInput) {
+      const refRows = await query(`SELECT id FROM users WHERE referral_code = ?`, [String(refInput).trim().toUpperCase()]);
       if (refRows.length) referredBy = refRows[0].id;
     }
 
@@ -429,9 +389,7 @@ async function handleRegister(req, res) {
 async function handleLogin(req, res) {
   try {
     const { email, password } = req.body || {};
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
-    }
+    if (!email || !password) return res.status(400).json({ error: 'Email and password are required' });
     const cleanEmail = String(email).trim().toLowerCase();
     const rows = await query(`SELECT * FROM users WHERE email = ?`, [cleanEmail]);
     if (!rows.length) return res.status(401).json({ error: 'Invalid credentials' });
@@ -460,11 +418,6 @@ app.post('/api/auth/register', handleRegister);
 app.post('/api/register', handleRegister);
 app.post('/api/auth/login', handleLogin);
 app.post('/api/login', handleLogin);
-app.post('/api', (req, res) => {
-  const action = req.body?.action || req.body?.type || '';
-  if (action === 'register') return handleRegister(req, res);
-  return handleLogin(req, res);
-});
 
 app.get('/api/packages', async (req, res) => {
   try {
@@ -478,7 +431,7 @@ app.get('/api/packages', async (req, res) => {
 async function handleDashboard(req, res) {
   try {
     const users = await query(
-      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid
+      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, bonus_balance, ib_balance, total_earned, reg_fee_paid
        FROM users WHERE id = ?`,
       [req.user.id]
     );
@@ -510,22 +463,27 @@ app.all('/api/dashboard', auth, handleDashboard);
 
 async function handleInvest(req, res) {
   try {
-    const { package_id, txid } = req.body || {};
-    const pkgs = await query(`SELECT * FROM packages WHERE id = ?`, [package_id]);
-    if (!pkgs.length) return res.status(400).json({ error: 'Invalid package' });
+    const { package_id, amount, txid } = req.body || {};
+    let pkg = null;
+    if (package_id) {
+      const pkgs = await query(`SELECT * FROM packages WHERE id = ?`, [Number(package_id)]);
+      if (pkgs.length) pkg = pkgs[0];
+    }
+    const invested = pkg ? Number(pkg.amount) : Number(amount);
+    if (!invested || invested <= 0) return res.status(400).json({ error: 'Select a valid package or amount' });
 
-    const pkg = pkgs[0];
-    const invested = Number(pkg.amount) || 0;
-    const maxLim = invested * (Number(pkg.max_multiplier) || 2);
+    const pkgId = pkg ? pkg.id : 0;
+    const pkgName = pkg ? pkg.name : `Custom $${invested}`;
+    const maxLim = invested * (pkg ? Number(pkg.max_multiplier || 2) : 2);
     const receiptPath = req.file ? '/uploads/' + req.file.filename : '';
 
     await query(
       `INSERT INTO user_packages
         (user_id, package_id, package_name, invested_amount, max_earning_limit, txid, receipt_image, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.id, pkg.id, pkg.name, invested, maxLim, String(txid || ''), receiptPath, 'pending']
+      [req.user.id, pkgId, pkgName, invested, maxLim, String(txid || ''), receiptPath, 'pending']
     );
-    res.json({ message: 'Investment submitted! Waiting for admin approval.' });
+    res.json({ message: 'Deposit submitted! Waiting for admin approval.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -533,6 +491,8 @@ async function handleInvest(req, res) {
 
 app.post('/api/user/invest', auth, upload.single('receipt'), handleInvest);
 app.post('/api/invest', auth, upload.single('receipt'), handleInvest);
+app.post('/api/user/deposit', auth, upload.single('receipt'), handleInvest);
+app.post('/api/deposit', auth, upload.single('receipt'), handleInvest);
 
 async function handleWallet(req, res) {
   try {
@@ -555,7 +515,6 @@ async function handleWallet(req, res) {
         [req.user.id, binance_uid || '', binance_pay_id || '', wallet_address || '', network || 'BEP20', qrPath || '']
       );
     }
-
     const rows = await query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
     res.json({ message: 'Wallet saved successfully!', wallet: rows[0] });
   } catch (err) {
@@ -574,7 +533,6 @@ async function handleWithdraw(req, res) {
     const { amount, source_wallet } = req.body || {};
     const amt = Number(amount);
     const source = source_wallet === 'ib' ? 'ib' : 'main';
-
     if (!amt || amt <= 0) {
       await conn.rollback();
       return res.status(400).json({ error: 'Enter a valid withdrawal amount' });
@@ -585,7 +543,6 @@ async function handleWithdraw(req, res) {
       await conn.rollback();
       return res.status(404).json({ error: 'User not found' });
     }
-
     const user = users[0];
     const available = source === 'ib' ? Number(user.ib_balance) : Number(user.wallet_balance);
     if (amt > available) {
@@ -610,7 +567,6 @@ async function handleWithdraw(req, res) {
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [req.user.id, source, amt, fee, net, dest, 'pending']
     );
-
     await conn.commit();
     res.json({ message: 'Withdrawal request submitted!' });
   } catch (err) {
@@ -628,8 +584,8 @@ app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
   try {
     const settings = await query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
     const users = await query(
-      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid, created_at
-       FROM users ORDER BY id DESC`
+      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, bonus_balance, ib_balance, total_earned, reg_fee_paid, created_at
+       FROM users WHERE role != 'admin' ORDER BY id DESC`
     );
     const packages = await query(`
       SELECT up.*, u.full_name, u.email
@@ -660,6 +616,44 @@ app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
   }
 });
 
+app.post('/api/admin/wallet-adjust', auth, adminOnly, async (req, res) => {
+  await initDB();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const { user_id, action, amount, note } = req.body || {};
+    const uid = Number(user_id);
+    const amt = Number(amount);
+    if (!uid || !amt || amt <= 0) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Select user and valid amount' });
+    }
+
+    if (action === 'debit_main') {
+      await conn.query(`UPDATE users SET wallet_balance = GREATEST(0, wallet_balance - ?) WHERE id = ?`, [amt, uid]);
+    } else {
+      await conn.query(
+        `UPDATE users
+         SET wallet_balance = wallet_balance + ?, bonus_balance = bonus_balance + ?
+         WHERE id = ?`,
+        [amt, amt, uid]
+      );
+      await conn.query(
+        `INSERT INTO user_packages (user_id, package_id, package_name, invested_amount, max_earning_limit, txid, status, approved_at)
+         VALUES (?, 0, ?, ?, ?, ?, 'active', NOW())`,
+        [uid, note || 'Admin Bonus', amt, amt * 2, 'BONUS']
+      );
+    }
+    await conn.commit();
+    res.json({ message: 'Wallet adjusted!' });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
 app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) => {
   await initDB();
   const conn = await pool.getConnection();
@@ -669,7 +663,7 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
     const [rows] = await conn.query(`SELECT * FROM user_packages WHERE id = ? FOR UPDATE`, [pkgId]);
     if (!rows.length) {
       await conn.rollback();
-      return res.status(404).json({ error: 'Package request not found' });
+      return res.status(404).json({ error: 'Package not found' });
     }
     const up = rows[0];
     if (up.status !== 'pending') {
@@ -689,19 +683,11 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
 
     const newMaxCap = Number((netInvested * 2).toFixed(2));
     await conn.query(
-      `UPDATE user_packages
-       SET invested_amount = ?, max_earning_limit = ?, status = 'active', approved_at = NOW()
-       WHERE id = ?`,
+      `UPDATE user_packages SET invested_amount = ?, max_earning_limit = ?, status = 'active', approved_at = NOW() WHERE id = ?`,
       [netInvested, newMaxCap, pkgId]
     );
-
     await conn.commit();
-    await sendEmail(
-      user.email,
-      'ApexTradeCapital - Investment Approved',
-      `<p>Hello ${user.full_name}, your package <b>${up.package_name}</b> ($${netInvested}) is now active.</p>`
-    );
-    res.json({ message: 'Package approved and activated!' });
+    res.json({ message: 'Deposit approved and activated!' });
   } catch (err) {
     await conn.rollback();
     res.status(500).json({ error: err.message });
@@ -713,7 +699,7 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
 app.post('/api/admin/packages/:id/reject', auth, adminOnly, async (req, res) => {
   try {
     await query(`UPDATE user_packages SET status = 'rejected' WHERE id = ?`, [Number(req.params.id)]);
-    res.json({ message: 'Package rejected' });
+    res.json({ message: 'Deposit rejected' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -721,21 +707,7 @@ app.post('/api/admin/packages/:id/reject', auth, adminOnly, async (req, res) => 
 
 app.post('/api/admin/withdrawals/:id/approve', auth, adminOnly, async (req, res) => {
   try {
-    const wId = Number(req.params.id);
-    const rows = await query(`
-      SELECT w.*, u.email, u.full_name
-      FROM withdrawals w
-      JOIN users u ON u.id = w.user_id
-      WHERE w.id = ?
-    `, [wId]);
-    if (!rows.length) return res.status(404).json({ error: 'Withdrawal not found' });
-
-    await query(`UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?`, [wId]);
-    await sendEmail(
-      rows[0].email,
-      'ApexTradeCapital - Withdrawal Approved',
-      `<p>Hello ${rows[0].full_name}, your withdrawal of <b>$${rows[0].net_amount}</b> has been approved.</p>`
-    );
+    await query(`UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?`, [Number(req.params.id)]);
     res.json({ message: 'Withdrawal approved' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -775,22 +747,10 @@ app.post('/api/admin/withdrawals/:id/reject', auth, adminOnly, async (req, res) 
 app.post('/api/admin/users/:id/email', auth, adminOnly, async (req, res) => {
   try {
     const userId = Number(req.params.id);
-    const { email, subject, message } = req.body || {};
-    const users = await query(`SELECT * FROM users WHERE id = ?`, [userId]);
-    if (!users.length) return res.status(404).json({ error: 'User not found' });
-
-    const nextEmail = email ? String(email).trim().toLowerCase() : users[0].email;
-    if (email) {
-      await query(`UPDATE users SET email = ? WHERE id = ?`, [nextEmail, userId]);
-    }
-    if (subject || message) {
-      await sendEmail(
-        nextEmail,
-        subject || 'ApexTradeCapital Account Update',
-        `<p>${message || 'Your account email has been updated by administration.'}</p>`
-      );
-    }
-    res.json({ message: 'User email updated successfully!', email: nextEmail });
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) return res.status(400).json({ error: 'Email required' });
+    await query(`UPDATE users SET email = ? WHERE id = ?`, [email, userId]);
+    res.json({ message: 'Email updated' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -799,13 +759,11 @@ app.post('/api/admin/users/:id/email', auth, adminOnly, async (req, res) => {
 app.post('/api/admin/users/:id/password', auth, adminOnly, async (req, res) => {
   try {
     const userId = Number(req.params.id);
-    const { password } = req.body || {};
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
-    const hash = await bcrypt.hash(String(password), 10);
+    const password = String(req.body?.password || '');
+    if (password.length < 6) return res.status(400).json({ error: 'Min 6 chars' });
+    const hash = await bcrypt.hash(password, 10);
     await query(`UPDATE users SET password_hash = ? WHERE id = ?`, [hash, userId]);
-    res.json({ message: 'Password updated successfully!' });
+    res.json({ message: 'Password updated' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -814,20 +772,16 @@ app.post('/api/admin/users/:id/password', auth, adminOnly, async (req, res) => {
 app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
   try {
     await runDailyROI();
-    res.json({ message: 'Daily ROI & IB commission distribution executed!' });
+    res.json({ message: 'Daily ROI & IB commission distributed!' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 app.use((req, res) => {
-  if (req.path.startsWith('/api/')) {
-    return res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
-  }
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
   const indexPath = path.join(__dirname, 'public', 'index.html');
-  if (fs.existsSync(indexPath)) {
-    return res.sendFile(indexPath);
-  }
+  if (fs.existsSync(indexPath)) return res.sendFile(indexPath);
   return res.status(404).send('Not found');
 });
 
@@ -837,6 +791,6 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`ApexTradeCapital server running on port ${PORT}`);
+  console.log(`ApexTradeCapital running on port ${PORT}`);
   initDB().catch((err) => console.error('DB init warning:', err.message));
 });
