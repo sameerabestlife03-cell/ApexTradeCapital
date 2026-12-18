@@ -181,11 +181,14 @@
             <div class="card"><button class="btn btn-gold" onclick="runROI()">Run Daily ROI & IB Commission Now</button></div>
           `;
         } else if (tab === 'users') {
-          html += `<div class="card"><h3>All Users (${ov.users.length})</h3><table><tr><th>ID</th><th>Name</th><th>Email</th><th>Ref</th><th>Main</th><th>IB</th><th>Password</th></tr>${
+          html += `<div class="card"><h3>All Users (${ov.users.length})</h3><table><tr><th>ID</th><th>Name</th><th>Email</th><th>Ref</th><th>Main</th><th>IB</th><th>Actions</th></tr>${
             ov.users.map(u => `<tr>
               <td>${u.id}</td><td>${u.full_name}</td><td>${u.email}</td><td>${u.referral_code || '-'}</td>
               <td>${money(u.wallet_balance)}</td><td>${money(u.ib_balance)}</td>
-              <td><button class="btn btn-gold" onclick="resetPass(${u.id})">Reset Pass</button></td>
+              <td>
+                <button class="btn btn-gold" onclick="resetPass(${u.id})">Reset Pass</button>
+                <button class="btn btn-green" onclick="editEmail(${u.id}, '${u.email}')">Email</button>
+              </td>
             </tr>`).join('')
           }</table></div>`;
         } else if (tab === 'dw') {
@@ -333,6 +336,17 @@
           body: JSON.stringify({ password })
         });
         msg(d.message);
+      } catch (err) { msg(err.message); }
+    }
+    async function editEmail(id, currentEmail) {
+      const email = prompt('Enter new email:', currentEmail);
+      if (!email) return;
+      try {
+        const d = await api(`/api/admin/users/${id}/email`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        msg(d.message); boot();
       } catch (err) { msg(err.message); }
     }
     async function actPkg(id, action) {
