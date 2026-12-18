@@ -460,7 +460,10 @@ app.get('/api/packages', async (req, res) => {
 });
 
 app.get('/api/user/dashboard', auth, async (req, res) => {
-  try {
+app.get('/api/dashboard', auth, async (req, res) => {
+  req.url = '/api/user/dashboard';
+  return app._router.handle(req, res, () => {});
+});  try {
     const users = await query(
       'SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid FROM users WHERE id = ?',
       [req.user.id]
