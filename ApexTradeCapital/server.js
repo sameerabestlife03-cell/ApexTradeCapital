@@ -399,7 +399,15 @@ app.post('/api/auth/login', async (req, res) => {
   if (action === 'register') {
     req.url = '/api/auth/register';
     return app._router.handle(req, res, () => {});
-  }
+  }app.post('/api/login', async (req, res) => {
+  req.url = '/api/auth/login';
+  return app._router.handle(req, res, () => {});
+});
+
+app.post('/api/register', async (req, res) => {
+  req.url = '/api/auth/register';
+  return app._router.handle(req, res, () => {});
+});
   req.url = '/api/auth/login';
   return app._router.handle(req, res, () => {});
 }); try {
