@@ -394,7 +394,15 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 app.post('/api/auth/login', async (req, res) => {
-  try {
+ app.post('/api', async (req, res) => {
+  const action = req.body?.action || req.body?.type || '';
+  if (action === 'register') {
+    req.url = '/api/auth/register';
+    return app._router.handle(req, res, () => {});
+  }
+  req.url = '/api/auth/login';
+  return app._router.handle(req, res, () => {});
+}); try {
     const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
