@@ -254,6 +254,26 @@ function adminOnly(req, res, next) {
   next();
 }
 
+async function sendEmail(to, subject, html) {
+  if (!nodemailer || !process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return;
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+    });
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject,
+      html
+    });
+  } catch (e) {
+    console.error('Mail error:', e.message);
+  }
+}
+
 async function getRates(conn) {
   const [rows] = await conn.query(
     `SELECT daily_roi_rate, ib_daily_rate, reg_fee_amount, withdraw_fee_pct FROM platform_settings WHERE id = 1`
@@ -737,6 +757,11 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
       [netInvested, newMaxCap, pkgId]
     );
     await conn.commit();
+    await sendEmail(
+      user.email,
+      'ApexTradeCapital - Investment Approved',
+      `<p>Hello ${user.full_name}, your package <b>${up.package_name}</b> ($${netInvested}) is now active.</p>`
+    );
     res.json({ message: 'Deposit approved and activated!' });
   } catch (err) {
     await conn.rollback();
@@ -757,7 +782,21 @@ app.post('/api/admin/packages/:id/reject', auth, adminOnly, async (req, res) => 
 
 app.post('/api/admin/withdrawals/:id/approve', auth, adminOnly, async (req, res) => {
   try {
-    await query(`UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?`, [Number(req.params.id)]);
+    const wId = Number(req.params.id);
+    const rows = await query(`
+      SELECT w.*, u.email, u.full_name
+      FROM withdrawals w
+      JOIN users u ON u.id = w.user_id
+      WHERE w.id = ?
+    `, [wId]);
+    if (!rows.length) return res.status(404).json({ error: 'Withdrawal not found' });
+
+    await query(`UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?`, [wId]);
+    await sendEmail(
+      rows[0].email,
+      'ApexTradeCapital - Withdrawal Approved',
+      `<p>Hello ${rows[0].full_name}, your withdrawal of <b>$${rows[0].net_amount}</b> has been approved.</p>`
+    );
     res.json({ message: 'Withdrawal approved' });
   } catch (err) {
     res.status(500).json({ error: err.message });
