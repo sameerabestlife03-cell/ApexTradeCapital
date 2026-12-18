@@ -1,4 +1,7 @@
-require('dotenv').config();
+try {
+  require('dotenv').config();
+} catch (_) {}
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -7,8 +10,16 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const mysql = require('mysql2/promise');
-const cron = require('node-cron');
-const nodemailer = require('nodemailer');
+
+let cron = null;
+try {
+  cron = require('node-cron');
+} catch (_) {}
+
+let nodemailer = null;
+try {
+  nodemailer = require('nodemailer');
+} catch (_) {}
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -41,22 +52,19 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage });
 
-const dbUrl = process.env.DATABASE_URL || process.env.MYSQL_URL || '';
-const dbConfig = dbUrl
-  ? dbUrl
-  : {
-      host: process.env.DB_HOST || process.env.MYSQLHOST || 'localhost',
-      port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),
-      user: process.env.DB_USER || process.env.MYSQLUSER || 'root',
-      password: process.env.DB_PASSWORD || process.env.MYSQLPASSWORD || '',
-      database: process.env.DB_NAME || process.env.MYSQLDATABASE || 'railway',
-      waitForConnections: true,
-      connectionLimit: 10,
-      queueLimit: 0,
-      connectTimeout: 15000
-    };
+const dbConfig = {
+  host: process.env.DB_HOST || process.env.MYSQLHOST || 'localhost',
+  port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),
+  user: process.env.DB_USER || process.env.MYSQLUSER || 'root',
+  password: process.env.DB_PASSWORD || process.env.MYSQLPASSWORD || '',
+  database: process.env.DB_NAME || process.env.MYSQLDATABASE || 'railway',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  connectTimeout: 15000
+};
 
-const pool = typeof dbConfig === 'string' ? mysql.createPool(dbConfig) : mysql.createPool(dbConfig);
+const pool = mysql.createPool(dbConfig);
 let dbReady = false;
 let initPromise = null;
 
@@ -245,7 +253,7 @@ function adminOnly(req, res, next) {
 }
 
 async function sendEmail(to, subject, html) {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return;
+  if (!nodemailer || !process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return;
   try {
     const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
@@ -338,13 +346,171 @@ async function runDailyROI() {
   }
 }
 
-cron.schedule('0 0 * * *', () => {
-  runDailyROI().catch(console.error);
-});
+if (cron) {
+  cron.schedule('0 0 * * *', () => {
+    runDailyROI().catch(console.error);
+  });
+}
 
 app.get('/api/health', async (req, res) => {
   try {
     await initDB();
     res.json({ ok: true, status: 'online' });
   } catch (err) {
-    res.status(50
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/settings', async (req, res) => {
+  try {
+    const rows = await query('SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1');
+    res.json(rows[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/settings', auth, adminOnly, async (req, res) => {
+  try {
+    const dailyRoiRate = Number(req.body?.daily_roi_rate);
+    const ibDailyRate = Number(req.body?.ib_daily_rate);
+    if (Number.isNaN(dailyRoiRate) || dailyRoiRate < 0 || Number.isNaN(ibDailyRate) || ibDailyRate < 0) {
+      return res.status(400).json({ error: 'Invalid rate values' });
+    }
+    await query(
+      'UPDATE platform_settings SET daily_roi_rate = ?, ib_daily_rate = ? WHERE id = 1',
+      [dailyRoiRate, ibDailyRate]
+    );
+    res.json({
+      message: 'Rates updated!',
+      daily_roi_rate: dailyRoiRate,
+      ib_daily_rate: ibDailyRate
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+async function handleRegister(req, res) {
+  try {
+    const { full_name, email, password, ref_code } = req.body || {};
+    if (!full_name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required' });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const exists = await query('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+    if (exists.length) return res.status(400).json({ error: 'Email already registered' });
+
+    let referredBy = null;
+    if (ref_code) {
+      const refRows = await query('SELECT id FROM users WHERE referral_code = ?', [String(ref_code).trim().toUpperCase()]);
+      if (refRows.length) referredBy = refRows[0].id;
+    }
+
+    const refCode = 'APEX' + Math.random().toString(36).substring(2, 7).toUpperCase();
+    const hash = await bcrypt.hash(String(password), 10);
+    const ins = await query(
+      'INSERT INTO users (full_name, email, password_hash, role, referral_code, referred_by) VALUES (?, ?, ?, ?, ?, ?)',
+      [String(full_name).trim(), cleanEmail, hash, 'user', refCode, referredBy]
+    );
+    const token = jwt.sign({ id: ins.insertId, email: cleanEmail, role: 'user' }, JWT_SECRET, { expiresIn: '7d' });
+    res.json({ token, message: 'Registration successful' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+async function handleLogin(req, res) {
+  try {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const rows = await query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+    if (!rows.length) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const user = rows[0];
+    const ok = await bcrypt.compare(String(password), user.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        referral_code: user.referral_code
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+app.post('/api/auth/register', handleRegister);
+app.post('/api/register', handleRegister);
+app.post('/api/auth/login', handleLogin);
+app.post('/api/login', handleLogin);
+app.post('/api', (req, res) => {
+  const action = req.body?.action || req.body?.type || '';
+  if (action === 'register') return handleRegister(req, res);
+  return handleLogin(req, res);
+});
+
+app.get('/api/packages', async (req, res) => {
+  try {
+    const rows = await query('SELECT * FROM packages ORDER BY amount ASC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+async function handleDashboard(req, res) {
+  try {
+    const users = await query(
+      'SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    if (!users.length) return res.status(404).json({ error: 'User not found' });
+
+    const settings = await query('SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1');
+    const packages = await query('SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    const wallets = await query('SELECT * FROM user_wallets WHERE user_id = ?', [req.user.id]);
+    const withdrawals = await query('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    const commissions = await query('SELECT * FROM ib_commissions WHERE ib_user_id = ? ORDER BY id DESC', [req.user.id]);
+    const referrals = await query('SELECT id, full_name, email, created_at FROM users WHERE referred_by = ? ORDER BY id DESC', [req.user.id]);
+
+    res.json({
+      user: users[0],
+      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 },
+      packages,
+      wallet: wallets[0] || null,
+      withdrawals,
+      commissions,
+      referrals
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+app.all('/api/user/dashboard', auth, handleDashboard);
+app.all('/api/dashboard', auth, handleDashboard);
+
+async function handleInvest(req, res) {
+  try {
+    const { package_id, txid } = req.body || {};
+    const pkgs = await query('SELECT * FROM packages WHERE id = ?', [package_id]);
+    if (!pkgs.length) return res.status(400).json({ error: 'Invalid package' });
+
+    const pkg = pkgs[0];
+    const invested = Number(pkg.amount) || 0;
+    const maxLim = invested * (Number(pkg.max_multiplier) || 2);
+    const receiptPath = req.file ? '/uploads/' + req.file.filename : '';
+
+    await query(
+      "INSERT INTO user_packages (user_id, package_id, package_name, invested_amount, max_earning_limit,
