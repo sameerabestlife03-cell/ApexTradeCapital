@@ -488,4 +488,200 @@ async function handleDashboard(req, res) {
     const packages = await query(`SELECT * FROM user_packages WHERE user_id = ? ORDER BY id DESC`, [req.user.id]);
     const wallets = await query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
     const withdrawals = await query(`SELECT * FROM withdrawals WHERE user_id = ? ORDER BY id DESC`, [req.user.id]);
-    const commissions = await query(`SELECT * FROM ib_
+    const commissions = await query(`SELECT * FROM ib_commissions WHERE ib_user_id = ? ORDER BY id DESC`, [req.user.id]);
+    const referrals = await query(`SELECT id, full_name, email, created_at FROM users WHERE referred_by = ? ORDER BY id DESC`, [req.user.id]);
+
+    res.json({
+      user: users[0],
+      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 },
+      packages,
+      wallet: wallets[0] || null,
+      withdrawals,
+      commissions,
+      referrals
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+app.all('/api/user/dashboard', auth, handleDashboard);
+app.all('/api/dashboard', auth, handleDashboard);
+
+async function handleInvest(req, res) {
+  try {
+    const { package_id, txid } = req.body || {};
+    const pkgs = await query(`SELECT * FROM packages WHERE id = ?`, [package_id]);
+    if (!pkgs.length) return res.status(400).json({ error: 'Invalid package' });
+
+    const pkg = pkgs[0];
+    const invested = Number(pkg.amount) || 0;
+    const maxLim = invested * (Number(pkg.max_multiplier) || 2);
+    const receiptPath = req.file ? '/uploads/' + req.file.filename : '';
+
+    await query(
+      `INSERT INTO user_packages
+        (user_id, package_id, package_name, invested_amount, max_earning_limit, txid, receipt_image, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.user.id, pkg.id, pkg.name, invested, maxLim, String(txid || ''), receiptPath, 'pending']
+    );
+    res.json({ message: 'Investment submitted! Waiting for admin approval.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+app.post('/api/user/invest', auth, upload.single('receipt'), handleInvest);
+app.post('/api/invest', auth, upload.single('receipt'), handleInvest);
+
+async function handleWallet(req, res) {
+  try {
+    const { binance_uid, binance_pay_id, wallet_address, network } = req.body || {};
+    const qrPath = req.file ? '/uploads/' + req.file.filename : undefined;
+    const existing = await query(`SELECT id, qr_image FROM user_wallets WHERE user_id = ?`, [req.user.id]);
+
+    if (existing.length > 0) {
+      const finalQr = qrPath !== undefined ? qrPath : existing[0].qr_image;
+      await query(
+        `UPDATE user_wallets
+         SET binance_uid = ?, binance_pay_id = ?, wallet_address = ?, network = ?, qr_image = ?
+         WHERE user_id = ?`,
+        [binance_uid || '', binance_pay_id || '', wallet_address || '', network || 'BEP20', finalQr || '', req.user.id]
+      );
+    } else {
+      await query(
+        `INSERT INTO user_wallets (user_id, binance_uid, binance_pay_id, wallet_address, network, qr_image)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [req.user.id, binance_uid || '', binance_pay_id || '', wallet_address || '', network || 'BEP20', qrPath || '']
+      );
+    }
+
+    const rows = await query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
+    res.json({ message: 'Wallet saved successfully!', wallet: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+app.post('/api/user/wallet', auth, upload.single('binance_qr'), handleWallet);
+app.post('/api/wallet', auth, upload.single('binance_qr'), handleWallet);
+
+async function handleWithdraw(req, res) {
+  await initDB();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const { amount, source_wallet } = req.body || {};
+    const amt = Number(amount);
+    const source = source_wallet === 'ib' ? 'ib' : 'main';
+
+    if (!amt || amt <= 0) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Enter a valid withdrawal amount' });
+    }
+
+    const [users] = await conn.query(`SELECT * FROM users WHERE id = ? FOR UPDATE`, [req.user.id]);
+    if (!users.length) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = users[0];
+    const available = source === 'ib' ? Number(user.ib_balance) : Number(user.wallet_balance);
+    if (amt > available) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Insufficient balance' });
+    }
+
+    const fee = Number((amt * 0.05).toFixed(2));
+    const net = Number((amt - fee).toFixed(2));
+    const [wallets] = await conn.query(`SELECT * FROM user_wallets WHERE user_id = ?`, [req.user.id]);
+    const w = wallets[0] || {};
+    const dest = w.wallet_address || w.binance_pay_id || w.binance_uid || 'Binance Account';
+
+    if (source === 'ib') {
+      await conn.query(`UPDATE users SET ib_balance = ib_balance - ? WHERE id = ?`, [amt, req.user.id]);
+    } else {
+      await conn.query(`UPDATE users SET wallet_balance = wallet_balance - ? WHERE id = ?`, [amt, req.user.id]);
+    }
+
+    await conn.query(
+      `INSERT INTO withdrawals (user_id, source_wallet, amount, fee_amount, net_amount, destination, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [req.user.id, source, amt, fee, net, dest, 'pending']
+    );
+
+    await conn.commit();
+    res.json({ message: 'Withdrawal request submitted!' });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+}
+
+app.post('/api/user/withdraw', auth, handleWithdraw);
+app.post('/api/withdraw', auth, handleWithdraw);
+
+app.get('/api/admin/overview', auth, adminOnly, async (req, res) => {
+  try {
+    const settings = await query(`SELECT daily_roi_rate, ib_daily_rate FROM platform_settings WHERE id = 1`);
+    const users = await query(
+      `SELECT id, full_name, email, role, referral_code, referred_by, wallet_balance, ib_balance, total_earned, reg_fee_paid, created_at
+       FROM users ORDER BY id DESC`
+    );
+    const packages = await query(`
+      SELECT up.*, u.full_name, u.email
+      FROM user_packages up
+      JOIN users u ON u.id = up.user_id
+      ORDER BY up.id DESC
+    `);
+    const withdrawals = await query(`
+      SELECT w.*, u.full_name, u.email
+      FROM withdrawals w
+      JOIN users u ON u.id = w.user_id
+      ORDER BY w.id DESC
+    `);
+    const wallets = await query(`
+      SELECT uw.*, u.full_name, u.email
+      FROM user_wallets uw
+      JOIN users u ON u.id = uw.user_id
+    `);
+    res.json({
+      settings: settings[0] || { daily_roi_rate: 0.5, ib_daily_rate: 0.5 },
+      users,
+      packages,
+      withdrawals,
+      wallets
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) => {
+  await initDB();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const pkgId = Number(req.params.id);
+    const [rows] = await conn.query(`SELECT * FROM user_packages WHERE id = ? FOR UPDATE`, [pkgId]);
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Package request not found' });
+    }
+    const up = rows[0];
+    if (up.status !== 'pending') {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Already processed' });
+    }
+
+    const [users] = await conn.query(`SELECT * FROM users WHERE id = ? FOR UPDATE`, [up.user_id]);
+    const user = users[0];
+
+    let netInvested = Number(up.invested_amount);
+    if (!user.reg_fee_paid) {
+      const regFee = Math.min(10, netInvested * 0.1);
+      netInvested = Math.max(0, Number((netInvested - regFee).toFixed(2)));
+      await conn.query(`UPDATE users SET reg_fee_paid = 1 WHERE id =
