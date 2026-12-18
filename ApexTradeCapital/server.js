@@ -684,4 +684,159 @@ app.post('/api/admin/packages/:id/approve', auth, adminOnly, async (req, res) =>
     if (!user.reg_fee_paid) {
       const regFee = Math.min(10, netInvested * 0.1);
       netInvested = Math.max(0, Number((netInvested - regFee).toFixed(2)));
-      await conn.query(`UPDATE users SET reg_fee_paid = 1 WHERE id =
+      await conn.query(`UPDATE users SET reg_fee_paid = 1 WHERE id = ?`, [user.id]);
+    }
+
+    const newMaxCap = Number((netInvested * 2).toFixed(2));
+    await conn.query(
+      `UPDATE user_packages
+       SET invested_amount = ?, max_earning_limit = ?, status = 'active', approved_at = NOW()
+       WHERE id = ?`,
+      [netInvested, newMaxCap, pkgId]
+    );
+
+    await conn.commit();
+    await sendEmail(
+      user.email,
+      'ApexTradeCapital - Investment Approved',
+      `<p>Hello ${user.full_name}, your package <b>${up.package_name}</b> ($${netInvested}) is now active.</p>`
+    );
+    res.json({ message: 'Package approved and activated!' });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.post('/api/admin/packages/:id/reject', auth, adminOnly, async (req, res) => {
+  try {
+    await query(`UPDATE user_packages SET status = 'rejected' WHERE id = ?`, [Number(req.params.id)]);
+    res.json({ message: 'Package rejected' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/withdrawals/:id/approve', auth, adminOnly, async (req, res) => {
+  try {
+    const wId = Number(req.params.id);
+    const rows = await query(`
+      SELECT w.*, u.email, u.full_name
+      FROM withdrawals w
+      JOIN users u ON u.id = w.user_id
+      WHERE w.id = ?
+    `, [wId]);
+    if (!rows.length) return res.status(404).json({ error: 'Withdrawal not found' });
+
+    await query(`UPDATE withdrawals SET status = 'approved', processed_at = NOW() WHERE id = ?`, [wId]);
+    await sendEmail(
+      rows[0].email,
+      'ApexTradeCapital - Withdrawal Approved',
+      `<p>Hello ${rows[0].full_name}, your withdrawal of <b>$${rows[0].net_amount}</b> has been approved.</p>`
+    );
+    res.json({ message: 'Withdrawal approved' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/withdrawals/:id/reject', auth, adminOnly, async (req, res) => {
+  await initDB();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const wId = Number(req.params.id);
+    const [rows] = await conn.query(`SELECT * FROM withdrawals WHERE id = ? FOR UPDATE`, [wId]);
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Withdrawal not found' });
+    }
+    const w = rows[0];
+    if (w.status === 'pending') {
+      if (w.source_wallet === 'ib') {
+        await conn.query(`UPDATE users SET ib_balance = ib_balance + ? WHERE id = ?`, [w.amount, w.user_id]);
+      } else {
+        await conn.query(`UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?`, [w.amount, w.user_id]);
+      }
+      await conn.query(`UPDATE withdrawals SET status = 'rejected', processed_at = NOW() WHERE id = ?`, [wId]);
+    }
+    await conn.commit();
+    res.json({ message: 'Withdrawal rejected and refunded' });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.post('/api/admin/users/:id/email', auth, adminOnly, async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    const { email, subject, message } = req.body || {};
+    const users = await query(`SELECT * FROM users WHERE id = ?`, [userId]);
+    if (!users.length) return res.status(404).json({ error: 'User not found' });
+
+    const nextEmail = email ? String(email).trim().toLowerCase() : users[0].email;
+    if (email) {
+      await query(`UPDATE users SET email = ? WHERE id = ?`, [nextEmail, userId]);
+    }
+    if (subject || message) {
+      await sendEmail(
+        nextEmail,
+        subject || 'ApexTradeCapital Account Update',
+        `<p>${message || 'Your account email has been updated by administration.'}</p>`
+      );
+    }
+    res.json({ message: 'User email updated successfully!', email: nextEmail });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/users/:id/password', auth, adminOnly, async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    const { password } = req.body || {};
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const hash = await bcrypt.hash(String(password), 10);
+    await query(`UPDATE users SET password_hash = ? WHERE id = ?`, [hash, userId]);
+    res.json({ message: 'Password updated successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/run-roi', auth, adminOnly, async (req, res) => {
+  try {
+    await runDailyROI();
+    res.json({ message: 'Daily ROI & IB commission distribution executed!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
+  }
+  const indexPath = path.join(__dirname, 'public', 'index.html');
+  if (fs.existsSync(indexPath)) {
+    return res.sendFile(indexPath);
+  }
+  return res.status(404).send('Not found');
+});
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: err.message || 'Server error' });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`ApexTradeCapital server running on port ${PORT}`);
+  initDB().catch((err) => console.error('DB init warning:', err.message));
+});
